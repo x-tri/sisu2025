@@ -379,6 +379,8 @@ test('publica a política de privacidade e a vincula no rodapé', async ({ page 
   await expect(page.getByRole('heading', { name: 'Política de Privacidade e Cookies' })).toBeVisible();
   await expect(page.getByText('Este site não utiliza cookies.')).toBeVisible();
   await expect(page.getByText('42.535.768/0001-00').first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2.5 Medição de uso sem cookies' })).toBeVisible();
+  await expect(page.getByText('Contatos para avisos: até 31/12/2027, ou até você cancelar.')).toBeVisible();
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   const serious = axe.violations.filter(v => v.impact === 'serious' || v.impact === 'critical');
@@ -389,4 +391,90 @@ test('publica a política de privacidade e a vincula no rodapé', async ({ page 
   await expect(privacy).toBeVisible();
   await privacy.click();
   await expect(page).toHaveURL(/\/politica-de-privacidade$/);
+});
+
+test.describe('venda da plataforma após a simulação', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const events: Array<Record<string, unknown>> = [];
+      (window as unknown as { __events: typeof events }).__events = events;
+      navigator.sendBeacon = (_url, data) => {
+        void (data as Blob).text().then((text) => events.push(JSON.parse(text)));
+        return true;
+      };
+    });
+  });
+
+  const eventNames = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => (window as unknown as { __events: Array<{ event: string }> }).__events.map((e) => e.event));
+
+  test('mostra quanto falta, o CTA e captura o contato com consentimento', async ({ page }) => {
+    const mockState = await installApiMocks(page);
+    await page.goto('/');
+    await selectVerifiedL1Course(page);
+    await enterValidScores(page, '700');
+
+    await expect(page.getByText('Faltam 69,86 pontos para Medicina na UFGD.')).toBeVisible();
+    await expect(page.getByText(/Ciências da Natureza é a que mais rende/)).toContainText('em 3,75');
+
+    const cta = page.getByRole('link', { name: /Montar meu plano para o ENEM 2027/ });
+    await expect(cta).toHaveAttribute('href', /utm_content=resultado_falta/);
+    await expect(cta).toHaveAttribute('href', /utm_term=12345/);
+    await expect(page.getByText('12x 59,90 · Plano Anual').first()).toBeVisible();
+    expect(await page.locator('body').innerText()).not.toContain('R$');
+
+    const consent = page.getByRole('checkbox');
+    const submit = page.getByRole('button', { name: 'Receber avisos' });
+    await expect(consent).not.toBeChecked();
+    await expect(submit).toBeDisabled();
+
+    await consent.check();
+    await page.getByLabel('WhatsApp (com DDD)').fill('123');
+    await submit.click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Informe um WhatsApp com DDD' })).toBeVisible();
+    expect(mockState.leadBodies()).toEqual([]);
+
+    await page.getByLabel('WhatsApp (com DDD)').fill('(67) 99999-1234');
+    await submit.click();
+    await expect(page.getByText('Pronto! Você vai receber os avisos do seu curso.')).toBeVisible();
+
+    expect(mockState.leadBodies()).toHaveLength(1);
+    expect(mockState.leadBodies()[0]).toMatchObject({
+      whatsapp: '(67) 99999-1234',
+      consent: true,
+      course_code: 12345,
+      website: '',
+    });
+
+    await expect.poll(() => eventNames(page)).toEqual(expect.arrayContaining(['simulate', 'result_gap', 'lead_submit']));
+  });
+
+  test('sem falta, mostra o link discreto e ainda oferece os avisos', async ({ page }) => {
+    await installApiMocks(page);
+    await page.goto('/');
+    await selectVerifiedL1Course(page);
+    await enterValidScores(page);
+
+    await expect(
+      page.getByText('Sua média passa a nota de corte de referência desta oferta.'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /Quer folga para o ENEM 2027\? Conheça a plataforma/ }),
+    ).toHaveAttribute('href', /utm_content=resultado_passa/);
+    await expect(page.getByRole('link', { name: /Montar meu plano para o ENEM 2027/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Receber avisos' })).toBeVisible();
+    await expect.poll(() => eventNames(page)).toContain('result_pass');
+  });
+
+  test('não tem violações Axe serious/critical no bloco "quanto falta"', async ({ page }) => {
+    await installApiMocks(page);
+    await page.goto('/');
+    await selectVerifiedL1Course(page);
+    await enterValidScores(page, '700');
+    await expect(page.getByText('Faltam 69,86 pontos para Medicina na UFGD.')).toBeVisible();
+
+    const scan = await new AxeBuilder({ page }).analyze();
+    const blocking = scan.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+    expect(blocking.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
 });

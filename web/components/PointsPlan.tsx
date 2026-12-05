@@ -17,15 +17,19 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CourseWeights, Scores } from '../context/ScoreContext';
 import type { CourseReference, VerificationStatus } from '../types/course';
+import { track } from '../lib/track';
+import GapOffer from './GapOffer';
 import styles from './PointsPlan.module.css';
 
 type MinimumStatus = 'passed' | 'failed' | 'not_evaluated' | 'not_applicable';
 
 interface PointsPlanProps {
+  courseCode: number;
   courseName: string;
+  institution: string;
   modalityName: string;
   edition: number;
   scores: Scores;
@@ -156,7 +160,9 @@ function impactLabel(weight: number | null, totalWeight: number): {
 }
 
 export default function PointsPlan({
+  courseCode,
   courseName,
+  institution,
   modalityName,
   edition,
   scores,
@@ -215,6 +221,21 @@ export default function PointsPlan({
   const targetDifference = userAverage === null ? null : userAverage - targetScore;
   const marginRelation = margin === null ? null : margin >= 0 ? 'above' : 'below';
   const marginValue = margin === null ? null : Math.abs(margin);
+
+  const trackedResult = useRef<string>('');
+  const marginUnavailable = margin === null;
+  const marginPasses = margin !== null && margin >= 0;
+  useEffect(() => {
+    if (!hasScores || margin === null) return;
+    const key = `${courseCode}:${marginPasses ? 'pass' : 'gap'}`;
+    if (trackedResult.current === key) return;
+    trackedResult.current = key;
+    const props = { course_code: courseCode, gap: margin };
+    track('result_view', props);
+    track(marginPasses ? 'result_pass' : 'result_gap', props);
+    // margin muda a cada nota; só o sinal e o curso definem um novo resultado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courseCode, marginUnavailable, marginPasses, hasScores]);
 
   return (
     <section id="plan" className={styles.plan} aria-labelledby="points-plan-title">
@@ -291,6 +312,16 @@ export default function PointsPlan({
           </div>
         </section>
       </div>
+
+      <GapOffer
+        courseCode={courseCode}
+        courseName={courseName}
+        institution={institution}
+        margin={margin}
+        scores={scores}
+        weights={weights}
+        hasScores={hasScores}
+      />
 
       {showQuickGuide && (
         <div id="points-plan-guide" className={styles.quickGuide} role="status">

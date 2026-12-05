@@ -168,15 +168,6 @@
   white-space: nowrap;
 }
 
-.note {
-  padding: 0.85rem 1rem;
-  border-radius: 12px;
-  border-left: 3px solid var(--xtri-accent);
-  background: var(--xtri-accent-soft);
-  font-size: 0.88rem !important;
-  color: var(--xtri-strong-deep) !important;
-}
-
 .back {
   margin-top: 1.1rem !important;
 }

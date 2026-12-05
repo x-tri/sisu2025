@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import PlatformOffer from '@/components/PlatformOffer'
+import PageViewTracker from '@/components/PageViewTracker'
 import SeoShell, { type Crumb } from '@/components/seo/SeoShell'
 import styles from '@/components/seo/SeoShell.module.css'
 import { loadUniversity } from '@/lib/course-page-data'
@@ -48,6 +49,7 @@ export default async function UniversityPage({ params }: PageProps): Promise<JSX
 
   return (
     <SeoShell crumbs={crumbs} currentPath={path}>
+      <PageViewTracker />
       <section className={styles.hero}>
         <h1>Notas de corte {shortName(university)} no SISU</h1>
         <p className={styles.heroMeta}>

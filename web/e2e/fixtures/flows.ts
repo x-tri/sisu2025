@@ -17,12 +17,12 @@ export async function selectVerifiedL1Course(page: Page): Promise<void> {
   await expect(modality.locator('option:checked')).toHaveText(L1_MODALITY_NAME);
 }
 
-export async function enterValidScores(page: Page): Promise<void> {
+export async function enterValidScores(page: Page, value = '770'): Promise<void> {
   await page.getByRole('button', { name: /(Adicionar|Ajustar) minhas notas/ }).click();
-  await page.getByLabel('Redação', { exact: true }).fill('770');
-  await page.getByLabel('Linguagens', { exact: true }).fill('770');
-  await page.getByLabel('Matemática', { exact: true }).fill('770');
-  await page.getByLabel('Ciências Humanas', { exact: true }).fill('770');
-  await page.getByLabel('Ciências da Natureza', { exact: true }).fill('770');
+  await page.getByLabel('Redação', { exact: true }).fill(value);
+  await page.getByLabel('Linguagens', { exact: true }).fill(value);
+  await page.getByLabel('Matemática', { exact: true }).fill(value);
+  await page.getByLabel('Ciências Humanas', { exact: true }).fill(value);
+  await page.getByLabel('Ciências da Natureza', { exact: true }).fill(value);
   await page.getByRole('button', { name: 'Salvar' }).click();
 }

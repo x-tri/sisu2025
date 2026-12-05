@@ -8,8 +8,8 @@ import policy from './page.module.css'
 const PATH = '/politica-de-privacidade'
 const CRUMBS: Crumb[] = [{ name: 'Simulador SISU', href: '/' }, { name: 'Política de Privacidade' }]
 const DESCRIPTION =
-  'Como o XTRI SISU trata dados pessoais: sem cadastro, notas do ENEM processadas no seu navegador e nenhum cookie de rastreamento. Política em conformidade com a LGPD.'
-const UPDATED_AT = '18 de novembro de 2026'
+  'Como o XTRI SISU trata dados pessoais: notas do ENEM no seu navegador, métricas anônimas sem cookies e avisos por WhatsApp ou e-mail apenas com o seu consentimento. Política em conformidade com a LGPD.'
+const UPDATED_AT = '5 de dezembro de 2026'
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade e Cookies',
@@ -43,15 +43,16 @@ export default function PrivacyPage(): JSX.Element {
         <h2>Resumo em três linhas</h2>
         <ul className={policy.summary}>
           <li>
-            <strong>Sem cadastro.</strong> Não pedimos nome, e-mail ou login para simular.
+            <strong>Sem cadastro para simular.</strong> Nome, WhatsApp ou e-mail só são pedidos se você quiser
+            receber avisos, e sempre com o seu consentimento.
           </li>
           <li>
             <strong>Suas notas ficam no seu navegador.</strong> O cálculo é feito no seu dispositivo. Elas só são
             guardadas se você marcar “Lembrar por 30 dias”.
           </li>
           <li>
-            <strong>Nenhum cookie de rastreamento.</strong> Não usamos Google Analytics, pixels de anúncio ou
-            qualquer script de terceiros.
+            <strong>Nenhum cookie.</strong> Medimos o uso do site com eventos anônimos próprios, sem IP, sem
+            Google Analytics, sem pixels de anúncio e sem scripts de terceiros.
           </li>
         </ul>
       </section>
@@ -104,6 +105,24 @@ export default function PrivacyPage(): JSX.Element {
             Se você falar com a gente por e-mail ou WhatsApp, tratamos os dados que você fornecer para responder à
             solicitação e manter o histórico do atendimento.
           </p>
+
+          <h3>2.5 Medição de uso sem cookies</h3>
+          <p>
+            Registramos eventos do funil, como visualização de página, simulação, resultado e clique na oferta. O
+            identificador é um código aleatório guardado no <code>sessionStorage</code>, apagado ao fechar a aba.
+            Não gravamos IP, nome ou contato nesses eventos e não usamos terceiros.
+          </p>
+
+          <h3>2.6 Avisos por WhatsApp e e-mail</h3>
+          <p>
+            Se você pedir os avisos, tratamos: nome (opcional), WhatsApp ou e-mail, o curso consultado e a
+            diferença de pontos, o texto e a data do consentimento e a origem da campanha (UTM). A finalidade é
+            enviar avisos de prazos do SISU (inscrição, chamada, lista de espera) e ofertas da Plataforma XTRI.
+          </p>
+          <p>
+            Para cancelar, responda SAIR no WhatsApp ou use o link de cancelamento no e-mail. Você também pode
+            pedir a exclusão em <a href="mailto:contato@xtri.online">contato@xtri.online</a>.
+          </p>
         </section>
 
         <section className={policy.section} aria-labelledby="bases">
@@ -112,6 +131,13 @@ export default function PrivacyPage(): JSX.Element {
             <li>
               <strong>Notas do ENEM:</strong> consentimento do titular (art. 7º, I), manifestado ao digitar as notas
               e, opcionalmente, ao marcar “Lembrar por 30 dias”. O tratamento ocorre no seu dispositivo.
+            </li>
+            <li>
+              <strong>Métricas anônimas:</strong> legítimo interesse (art. 7º, IX), sem identificar pessoas.
+            </li>
+            <li>
+              <strong>Avisos por WhatsApp e e-mail:</strong> consentimento (art. 7º, I), livre e específico,
+              revogável a qualquer momento.
             </li>
             <li>
               <strong>Consultas ao catálogo e registros de acesso:</strong> legítimo interesse na operação,
@@ -127,9 +153,9 @@ export default function PrivacyPage(): JSX.Element {
         <section className={policy.section} aria-labelledby="cookies">
           <h2 id="cookies">4. Cookies e armazenamento local</h2>
           <p>
-            <strong>Este site não utiliza cookies.</strong> Não há cookies próprios, cookies de terceiros, Google
-            Analytics, Google Ads, Meta Pixel, Hotjar ou qualquer ferramenta de rastreamento. Por isso não existe
-            banner de consentimento de cookies: não há nada a autorizar.
+            <strong>Este site não utiliza cookies.</strong> Não há cookies próprios nem de terceiros, Google
+            Analytics, Google Ads, Meta Pixel ou Hotjar. Usamos medição própria e anônima, sem cookies nem
+            terceiros, descrita na seção 2.5. Por isso não existe banner de consentimento de cookies.
           </p>
           <div
             className={policy.tableWrap}
@@ -154,13 +180,21 @@ export default function PrivacyPage(): JSX.Element {
                   <td>Relembrar suas notas entre visitas, se você marcar a opção</td>
                   <td>30 dias, ou até você limpar</td>
                 </tr>
+                <tr>
+                  <td><code>xtri_sid</code></td>
+                  <td>Armazenamento de sessão do navegador</td>
+                  <td>Agrupar os eventos da mesma visita</td>
+                  <td>Até fechar a aba</td>
+                </tr>
+                <tr>
+                  <td><code>xtri_utm</code></td>
+                  <td>Armazenamento de sessão do navegador</td>
+                  <td>Guardar a origem da campanha na mesma visita</td>
+                  <td>Até fechar a aba</td>
+                </tr>
               </tbody>
             </table>
           </div>
-          <p className={policy.note}>
-            Se no futuro adicionarmos métricas de audiência, elas só serão ativadas após o seu consentimento
-            explícito, com opção de recusar, e esta política será atualizada.
-          </p>
         </section>
 
         <section className={policy.section} aria-labelledby="compartilhamento">
@@ -179,6 +213,8 @@ export default function PrivacyPage(): JSX.Element {
           <ul className={policy.list}>
             <li>Notas no navegador: até 30 dias após a gravação, ou até você apagá-las.</li>
             <li>Registros de acesso: pelo prazo necessário à segurança e às obrigações legais aplicáveis.</li>
+            <li>Contatos para avisos: até 31/12/2027, ou até você cancelar.</li>
+            <li>Eventos de medição: sem dados pessoais, mantidos para análise de funil.</li>
             <li>Mensagens de contato: pelo tempo necessário ao atendimento e ao cumprimento de obrigações legais.</li>
           </ul>
         </section>
