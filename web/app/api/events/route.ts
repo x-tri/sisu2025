@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { MAX_EVENT_BODY_BYTES, parseEventBody } from '@/lib/event-validation'
 import { clientIp, createRateLimiter } from '@/lib/rate-limit'
+import { readLimitedBody } from '@/lib/read-body'
 import { supabase } from '@/lib/supabase'
 
 export const runtime = 'nodejs'
@@ -13,12 +14,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '60' } })
   }
 
-  const length = Number(req.headers.get('content-length'))
-  if (Number.isFinite(length) && length > MAX_EVENT_BODY_BYTES) {
-    return NextResponse.json({ error: 'too_large' }, { status: 413 })
-  }
+  const body = await readLimitedBody(req, MAX_EVENT_BODY_BYTES)
+  if (body === null) return NextResponse.json({ error: 'too_large' }, { status: 413 })
 
-  const parsed = parseEventBody(await req.text())
+  const parsed = parseEventBody(body)
   if (!parsed.ok) {
     return NextResponse.json(
       { error: parsed.error },

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { LEAD_SUCCESS_MESSAGE, MAX_LEAD_BODY_BYTES, parseLeadBody } from '@/lib/lead-validation'
 import { clientIp, createRateLimiter } from '@/lib/rate-limit'
+import { readLimitedBody } from '@/lib/read-body'
 import { supabase } from '@/lib/supabase'
 
 export const runtime = 'nodejs'
@@ -15,12 +16,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '600' } })
   }
 
-  const length = Number(req.headers.get('content-length'))
-  if (Number.isFinite(length) && length > MAX_LEAD_BODY_BYTES) {
-    return NextResponse.json({ error: 'too_large' }, { status: 413 })
-  }
+  const body = await readLimitedBody(req, MAX_LEAD_BODY_BYTES)
+  if (body === null) return NextResponse.json({ error: 'too_large' }, { status: 413 })
 
-  const parsed = parseLeadBody(await req.text())
+  const parsed = parseLeadBody(body)
   if (!parsed.ok) {
     if (parsed.error === 'honeypot') return success()
     return NextResponse.json(

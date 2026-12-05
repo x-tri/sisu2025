@@ -1,4 +1,6 @@
-const PRUNE_THRESHOLD = 5000
+// Limite em memória: o deploy é de instância única no Coolify, então um Map por
+// processo basta. Com várias réplicas, cada uma contaria separado.
+const MAX_KEYS = 10_000
 
 export function createRateLimiter(
   max: number,
@@ -10,11 +12,14 @@ export function createRateLimiter(
   return {
     hit(key: string): boolean {
       const t = now()
-      if (map.size > PRUNE_THRESHOLD) {
-        map.forEach((v, k) => { if (v.resetAt <= t) map.delete(k) })
-      }
       const entry = map.get(key)
       if (!entry || entry.resetAt <= t) {
+        if (!entry && map.size >= MAX_KEYS) {
+          map.forEach((v, k) => { if (v.resetAt <= t) map.delete(k) })
+          // Ainda cheio: descarta a chave mais antiga (ordem de inserção).
+          if (map.size >= MAX_KEYS) map.delete(map.keys().next().value as string)
+        }
+        map.delete(key)
         map.set(key, { count: 1, resetAt: t + windowMs })
         return true
       }
@@ -24,8 +29,14 @@ export function createRateLimiter(
   }
 }
 
-// O IP é só chave em memória: nunca logar nem gravar.
+// O primeiro valor de X-Forwarded-For é controlado pelo cliente; só o último,
+// acrescentado pelo proxy de borda, é confiável. O IP é só chave em memória:
+// nunca logar nem gravar.
 export function clientIp(headers: Headers): string {
-  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-  return forwarded || headers.get('x-real-ip')?.trim() || 'unknown'
+  const cf = headers.get('cf-connecting-ip')?.trim()
+  if (cf) return cf
+  const real = headers.get('x-real-ip')?.trim()
+  if (real) return real
+  const forwarded = headers.get('x-forwarded-for')?.split(',').pop()?.trim()
+  return forwarded || 'desconhecido'
 }

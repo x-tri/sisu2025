@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server'
 
 import { POST as postEvent } from '../app/api/events/route'
 import { POST as postLead } from '../app/api/leads/route'
+import { clientIp } from '../lib/rate-limit'
 import { supabase } from '../lib/supabase'
 
 const SID = '3f2b8c1e-5a4d-4e6f-9b0a-1c2d3e4f5a6b'
@@ -17,7 +18,7 @@ const freshIp = () => `10.0.0.${++nextIp}`
 function post(url: string, body: unknown, ip: string): NextRequest {
   return new NextRequest(`http://localhost${url}`, {
     method: 'POST',
-    headers: { 'x-forwarded-for': `${ip}, 10.9.9.9`, 'content-type': 'text/plain' },
+    headers: { 'x-real-ip': ip, 'content-type': 'text/plain' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   })
 }
@@ -109,5 +110,49 @@ test('honeypot responde 200 sem gravar; corpo grande dá 413; sem consentimento 
 
   const noConsent = await postLead(post('/api/leads', { ...LEAD, consent: false }, freshIp()))
   assert.equal(noConsent.status, 400)
+  assert.equal(request.mock.callCount(), 0)
+})
+
+test('valor falsificado no início do X-Forwarded-For não muda a chave do limite', async context => {
+  context.mock.method(supabase, 'request', async () => ({ data: [{ id: 1 }], error: null }))
+  const ip = freshIp()
+  const forged = (i: number) => new NextRequest('http://localhost/api/events', {
+    method: 'POST',
+    headers: { 'x-forwarded-for': `1.2.3.${i}, ${ip}` },
+    body: JSON.stringify(EVENT),
+  })
+  for (let i = 0; i < 60; i++) assert.equal((await postEvent(forged(i))).status, 204)
+  assert.equal((await postEvent(forged(99))).status, 429)
+})
+
+test('ordem do IP: cf-connecting-ip, x-real-ip, último XFF, desconhecido', () => {
+  const ip = (h: Record<string, string>) => clientIp(new Headers(h))
+  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'a')
+  assert.equal(ip({ 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'b')
+  assert.equal(ip({ 'x-forwarded-for': 'c, d' }), 'd')
+  assert.equal(ip({}), 'desconhecido')
+})
+
+test('corpo acima do limite pelo stream dá 413 sem Content-Length', async context => {
+  const request = context.mock.method(supabase, 'request', async () => ({ data: [{ id: 1 }], error: null }))
+  const streamed = (url: string, size: number) => {
+    const chunk = new TextEncoder().encode('x'.repeat(1024))
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= size) return controller.close()
+        sent += chunk.length
+        controller.enqueue(chunk)
+      },
+    })
+    return new NextRequest(`http://localhost${url}`, {
+      method: 'POST',
+      headers: { 'x-real-ip': freshIp() },
+      body,
+      duplex: 'half',
+    } as ConstructorParameters<typeof NextRequest>[1])
+  }
+  assert.equal((await postEvent(streamed('/api/events', 3 * 1024))).status, 413)
+  assert.equal((await postLead(streamed('/api/leads', 5 * 1024))).status, 413)
   assert.equal(request.mock.callCount(), 0)
 })
