@@ -125,9 +125,11 @@ test('valor falsificado no início do X-Forwarded-For não muda a chave do limit
   assert.equal((await postEvent(forged(99))).status, 429)
 })
 
-test('ordem do IP: cf-connecting-ip, x-real-ip, último XFF, desconhecido', () => {
+test('ordem do IP: x-real-ip, último XFF, desconhecido', () => {
   const ip = (h: Record<string, string>) => clientIp(new Headers(h))
-  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'a')
+  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'b')
+  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-forwarded-for': 'c, d' }), 'd')
+  assert.equal(ip({ 'cf-connecting-ip': 'a' }), 'desconhecido')
   assert.equal(ip({ 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'b')
   assert.equal(ip({ 'x-forwarded-for': 'c, d' }), 'd')
   assert.equal(ip({}), 'desconhecido')

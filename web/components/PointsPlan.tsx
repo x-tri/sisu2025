@@ -226,7 +226,10 @@ export default function PointsPlan({
   const marginUnavailable = margin === null;
   const marginPasses = margin !== null && margin >= 0;
   useEffect(() => {
-    if (!hasScores || margin === null) return;
+    if (!hasScores || margin === null) {
+      trackedResult.current = '';
+      return;
+    }
     const key = `${courseCode}:${marginPasses ? 'pass' : 'gap'}`;
     if (trackedResult.current === key) return;
     trackedResult.current = key;

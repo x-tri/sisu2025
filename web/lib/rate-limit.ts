@@ -29,12 +29,12 @@ export function createRateLimiter(
   }
 }
 
-// O primeiro valor de X-Forwarded-For é controlado pelo cliente; só o último,
-// acrescentado pelo proxy de borda, é confiável. O IP é só chave em memória:
-// nunca logar nem gravar.
+// O Traefik do Coolify sobrescreve X-Real-Ip com o IP do cliente e o container
+// não tem porta pública, então só ele alcança o app. cf-connecting-ip é ignorado:
+// o domínio não passa pela Cloudflare e o cabeçalho seria forjável. Sem X-Real-Ip,
+// só o último valor de X-Forwarded-For (acrescentado pelo proxy) é confiável.
+// O IP é só chave em memória: nunca logar nem gravar.
 export function clientIp(headers: Headers): string {
-  const cf = headers.get('cf-connecting-ip')?.trim()
-  if (cf) return cf
   const real = headers.get('x-real-ip')?.trim()
   if (real) return real
   const forwarded = headers.get('x-forwarded-for')?.split(',').pop()?.trim()
