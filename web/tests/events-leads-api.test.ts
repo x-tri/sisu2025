@@ -127,13 +127,12 @@ test('valor falsificado no início do X-Forwarded-For não muda a chave do limit
   assert.equal((await postEvent(forged(99))).status, 429)
 })
 
-test('ordem do IP: x-real-ip, último XFF, desconhecido', () => {
+test('ordem do IP: último XFF, x-real-ip como alternativa, desconhecido', () => {
   const ip = (h: Record<string, string>) => clientIp(new Headers(h))
-  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'b')
-  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-forwarded-for': 'c, d' }), 'd')
+  assert.equal(ip({ 'cf-connecting-ip': 'a', 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'd')
+  assert.equal(ip({ 'x-real-ip': 'forjado', 'x-forwarded-for': 'x, y, d' }), ip({ 'x-forwarded-for': 'd' }))
+  assert.equal(ip({ 'x-real-ip': 'b' }), 'b')
   assert.equal(ip({ 'cf-connecting-ip': 'a' }), 'desconhecido')
-  assert.equal(ip({ 'x-real-ip': 'b', 'x-forwarded-for': 'c, d' }), 'b')
-  assert.equal(ip({ 'x-forwarded-for': 'c, d' }), 'd')
   assert.equal(ip({}), 'desconhecido')
 })
 
@@ -171,7 +170,11 @@ test('POST /api/leads/cancelar revoga as linhas ativas do WhatsApp', async conte
   const [endpoint, options] = request.mock.calls[0].arguments as unknown as [string, RequestInit]
   assert.equal(endpoint, 'sisu_leads?whatsapp=eq.5567999991234&revoked_at=is.null&select=id')
   assert.equal(options.method, 'PATCH')
-  assert.ok(!Number.isNaN(Date.parse(JSON.parse(String(options.body)).revoked_at)))
+  const sent = JSON.parse(String(options.body))
+  assert.ok(!Number.isNaN(Date.parse(sent.revoked_at)))
+  assert.equal(sent.nome, null)
+  assert.equal(sent.course_label, null)
+  assert.equal(sent.gap, null)
 })
 
 test('cancelar por e-mail normaliza e codifica o valor', async context => {

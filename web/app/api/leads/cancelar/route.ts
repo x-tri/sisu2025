@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     {
       method: 'PATCH',
       headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+      body: JSON.stringify({ revoked_at: new Date().toISOString(), nome: null, course_label: null, gap: null }),
     },
   )
   if (error) {

@@ -123,7 +123,8 @@ export default function PrivacyPage(): JSX.Element {
             Para cancelar, responda SAIR na mensagem, use a página{' '}
             <Link href="/cancelar-avisos">xtrisisu.com/cancelar-avisos</Link> ou escreva para{' '}
             <a href="mailto:contato@xtri.online">contato@xtri.online</a>. Você também pode pedir a exclusão pelo
-            mesmo e-mail.
+            mesmo e-mail. Depois do cancelamento, guardamos só o contato e a data do cancelamento, para não
+            voltar a enviar avisos, até 31/12/2027.
           </p>
         </section>
 
