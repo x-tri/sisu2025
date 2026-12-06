@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import PageViewTracker from '@/components/PageViewTracker'
 import SeoShell, { type Crumb } from '@/components/seo/SeoShell'
 import styles from '@/components/seo/SeoShell.module.css'
 import { atInstitution, faqJsonLd } from '@/lib/course-faq'
@@ -58,6 +59,7 @@ export default async function MedicineUniversityPage({ params }: PageProps): Pro
 
   return (
     <SeoShell crumbs={crumbs} currentPath={path}>
+      <PageViewTracker />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd(faq)) }} />
 
       <section className={styles.hero}>

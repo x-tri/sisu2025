@@ -31,6 +31,7 @@ import NearbyOffersPanel from '../components/CourseDetail/NearbyOffersPanel';
 import CourseStatisticsPanel from '../components/CourseDetail/CourseStatisticsPanel';
 import ShareModal from '../components/CourseDetail/ShareModal';
 import CourseResultCard from '../components/CourseResultCard';
+import PageViewTracker from '../components/PageViewTracker';
 import PlatformOffer from '../components/PlatformOffer';
 import PointsPlan from '../components/PointsPlan';
 import XtriHeader from '../components/XtriHeader';
@@ -47,6 +48,7 @@ import type {
 import { faqJsonLd, type FaqItem } from '../lib/course-faq';
 import { serializeJsonLd } from '../lib/course-seo';
 import { MEDICINE_HUB_PATH } from '../lib/medicine-seo';
+import { track } from '../lib/track';
 import styles from './page.module.css';
 
 const HERO_SCORE_FIELDS: Array<{
@@ -481,7 +483,7 @@ export default function Home() {
     const timer = window.setTimeout(() => {
       const parsed = parseDraftScores(tempScores);
       if (!parsed || sameScores(parsed, scores)) return;
-      setScores(parsed);
+      applyScores(parsed);
     }, 900);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -859,11 +861,17 @@ export default function Home() {
     });
   };
 
+  const applyScores = (parsed: Scores): boolean => {
+    const ok = setScores(parsed);
+    if (ok) track('simulate');
+    return ok;
+  };
+
   const commitDraftScores = (draft: ScoreDraft): boolean => {
     const parsed = parseDraftScores(draft);
     if (!parsed) return false;
     if (sameScores(parsed, scores)) return true;
-    return setScores(parsed);
+    return applyScores(parsed);
   };
 
   const handleSaveScores = (): boolean => {
@@ -1036,6 +1044,7 @@ export default function Home() {
       />
 
       <main id="top" className={styles.main}>
+        <PageViewTracker />
         {!courseResponse && (
           <section className={styles.filtersSection} aria-labelledby="filters-title">
           <div className={styles.shell}>
@@ -1413,7 +1422,9 @@ export default function Home() {
                     {coursePreview ? (
                       <>
                         <PointsPlan
+                          courseCode={coursePreview.code}
                           courseName={coursePreview.name}
+                          institution={coursePreview.university}
                           modalityName={coursePreview.reference.modalityOfficialName}
                           edition={coursePreview.cut_score_year}
                           scores={scores}

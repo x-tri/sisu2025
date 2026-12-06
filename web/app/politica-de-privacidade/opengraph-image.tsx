@@ -5,7 +5,7 @@ const page = staticOgPage(
   'Política de privacidade e cookies',
   'privacidade',
   'XTRI SISU · LGPD',
-  'Sem cadastro, notas do ENEM processadas no seu navegador e nenhum cookie de rastreamento',
+  'Notas do ENEM no seu navegador, métricas anônimas sem cookies e avisos só com consentimento',
 )
 
 export const alt = page.alt

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound, permanentRedirect } from 'next/navigation'
 
 import PlatformOffer from '@/components/PlatformOffer'
+import PageViewTracker from '@/components/PageViewTracker'
 import SeoShell, { type Crumb } from '@/components/seo/SeoShell'
 import styles from '@/components/seo/SeoShell.module.css'
 import { getBrazilianStateName } from '@/lib/brazilian-states'
@@ -124,6 +125,7 @@ export default async function CourseReferencePage({ params }: PageProps): Promis
 
   return (
     <SeoShell crumbs={crumbs} currentPath={path}>
+      <PageViewTracker />
       {answers.faq.length > 0 ? (
         <script
           type="application/ld+json"

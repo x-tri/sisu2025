@@ -80,10 +80,10 @@ const weights = {
   year: 2026,
   pesos: {
     redacao: 1,
-    linguagens: 1,
+    linguagens: 1.5,
     matematica: 1,
-    humanas: 1,
-    natureza: 1,
+    humanas: 1.5,
+    natureza: 3,
   },
   minimos: {
     redacao: null,
@@ -346,6 +346,7 @@ export interface ApiMockState {
   coverageAttempts: () => number;
   releaseCoverage: () => void;
   searchQueries: () => string[];
+  leadBodies: () => Array<Record<string, unknown>>;
 }
 
 export async function installApiMocks(
@@ -355,10 +356,22 @@ export async function installApiMocks(
   let coverageAttempts = 0;
   let coverageReleased = false;
   const searchQueries: string[] = [];
+  const leadBodies: Array<Record<string, unknown>> = [];
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+
+    if (url.pathname === '/api/events') return route.fulfill({ status: 204 });
+
+    if (url.pathname === '/api/leads' && request.method() === 'POST') {
+      leadBodies.push(request.postDataJSON() as Record<string, unknown>);
+      return fulfillJson(route, { message: 'Pronto! Você vai receber os avisos do seu curso.' });
+    }
+
+    if (url.pathname === '/api/leads/cancelar' && request.method() === 'POST') {
+      return fulfillJson(route, { message: 'Se o contato estava cadastrado, os avisos foram cancelados.' });
+    }
 
     if (url.pathname === '/api/filters') {
       const type = url.searchParams.get('type');
@@ -524,5 +537,6 @@ export async function installApiMocks(
       coverageReleased = true;
     },
     searchQueries: () => [...searchQueries],
+    leadBodies: () => [...leadBodies],
   };
 }

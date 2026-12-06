@@ -14,7 +14,7 @@ import {
 import styles from './PlatformOffer.module.css'
 
 interface PlatformOfferProps {
-  position: Exclude<OfferPosition, 'header'>
+  position: Exclude<OfferPosition, 'header' | 'resultado_falta' | 'resultado_passa'>
   variant?: 'strip' | 'card'
 }
 
