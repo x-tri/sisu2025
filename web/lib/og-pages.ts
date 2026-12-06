@@ -1,4 +1,5 @@
-import { loadCoursePage, loadMedicineUniversity, loadUniversity } from '@/lib/course-page-data'
+import { loadCourseGroups, loadCoursePage, loadEditionCutoffs, loadMedicineUniversity, loadUniversity } from '@/lib/course-page-data'
+import { pointsFromSlug, summarizeGroup } from '@/lib/course-aggregate'
 import {
   courseQualifiers,
   formatScore,
@@ -103,4 +104,48 @@ export function universityOgPage(slug: string): Promise<OgPage> {
       },
     }
   })
+}
+
+export function courseAggregateOgPage(slug: string): Promise<OgPage> {
+  return safely(async () => {
+    const loaded = await loadCourseGroups()
+    const group = loaded?.groups.find(item => item.slug === slug)
+    if (!loaded || !group) return null
+
+    const { edition } = loaded
+    const summary = summarizeGroup(group, edition)
+    return {
+      alt: `Nota de corte de ${group.name} em todas as instituições · ${SITE}`,
+      card: {
+        kicker: 'NOTA DE CORTE POR CURSO',
+        title: group.name,
+        highlight: group.name,
+        subtitle: `${new Intl.NumberFormat('pt-BR').format(summary.offers)} ofertas · SISU ${edition}`,
+        panel: { label: 'MEDIANA', value: formatScore(summary.median), note: `Ampla concorrência · SISU ${edition}` },
+      },
+    }
+  })
+}
+
+export function wherePassOgPage(pointsSlug: string): Promise<OgPage> {
+  return safely(async () => {
+    const points = pointsFromSlug(pointsSlug)
+    if (points === null) return null
+    const editionData = await loadEditionCutoffs()
+    return staticOgPage(
+      `Onde passo com ${points} pontos`,
+      `${points} pontos`,
+      'SISU · ONDE PASSO COM SUA NOTA',
+      editionData ? `Notas de corte da ampla concorrência · SISU ${editionData.edition}` : undefined,
+    )
+  })
+}
+
+export function waitlistOgPage(): OgPage {
+  return staticOgPage(
+    'Lista de espera do SISU',
+    'Lista de espera',
+    'SISU · GUIA',
+    'Como funciona e como escolher suas duas opções',
+  )
 }

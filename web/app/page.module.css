@@ -1217,6 +1217,13 @@
   transform: translateY(-1px);
 }
 
+.medicineLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
 .homeFaq dl {
   margin: 1rem 0 0;
 }
