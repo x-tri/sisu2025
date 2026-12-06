@@ -1685,6 +1685,11 @@ export default function Home() {
                     Abrir o simulador SISU Medicina
                     <ArrowRight size={16} aria-hidden="true" />
                   </Link>
+                  <div className={styles.medicineLinks}>
+                    <Link className={styles.medicineCta} href="/nota-de-corte-curso">Nota de corte por curso</Link>
+                    <Link className={styles.medicineCta} href="/onde-passo-com-nota">Onde passo com minha nota</Link>
+                    <Link className={styles.medicineCta} href="/lista-de-espera-sisu">Lista de espera do SISU</Link>
+                  </div>
                 </div>
                 <div className={styles.homeFaq}>
                   <h2>Perguntas frequentes sobre o simulador SISU</h2>

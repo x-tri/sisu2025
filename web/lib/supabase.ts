@@ -3,7 +3,8 @@
  * Uses service_role key for backend operations only
  */
 
-import type { CourseSearchItem } from '@/types/course'
+import type { CourseSearchItem, CourseWeightVector } from '@/types/course'
+import { AMPLA_MODALITY_ID } from '@/lib/course-seo'
 import { searchCourseCatalog as searchCatalog } from '@/lib/course-catalog-search'
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://sisymqzxvuktdcbsbpbp.supabase.co'
@@ -39,6 +40,10 @@ type CoverageTable = 'course_weights' | 'cut_scores'
 
 const COURSE_CATALOG_CACHE_MS = 5 * 60 * 1000
 const COURSE_CATALOG_PAGE_SIZE = 1000
+const AMPLA_MODALITY_CODE = Number(AMPLA_MODALITY_ID)
+const ID_BATCH_SIZE = 100
+
+export const SEO_REVALIDATE_SECONDS = 3600
 
 function normalizeSearchTerm(value: string): string {
   return value
@@ -77,7 +82,7 @@ class SupabaseServer {
     try {
       const response = await fetch(`${this.url}/rest/v1/${endpoint}`, {
         ...options,
-        cache: 'no-store',
+        ...(options.next ? {} : { cache: 'no-store' as const }),
         headers: {
           ...this.headers,
           ...options.headers,
@@ -102,7 +107,7 @@ class SupabaseServer {
   }
 
   /** Load every course once and reuse the catalog for complete, normalized search. */
-  async getCourseCatalog(): Promise<SupabaseResponse<CourseSearchItem[]>> {
+  async getCourseCatalog(options: { revalidate?: number } = {}): Promise<SupabaseResponse<CourseSearchItem[]>> {
     if (this.courseCatalogCache && this.courseCatalogCache.expiresAt > Date.now()) {
       return {
         data: this.courseCatalogCache.data,
@@ -123,7 +128,10 @@ class SupabaseServer {
           limit: String(COURSE_CATALOG_PAGE_SIZE),
           offset: String(offset),
         })
-        const result = await this.request<CourseSearchItem[]>(`courses?${params}`)
+        const result = await this.request<CourseSearchItem[]>(
+          `courses?${params}`,
+          options.revalidate === undefined ? {} : { next: { revalidate: options.revalidate } },
+        )
         if (result.error) return { data: null, error: result.error }
 
         const page = result.data || []
@@ -143,6 +151,99 @@ class SupabaseServer {
     } finally {
       this.courseCatalogRequest = null
     }
+  }
+
+  /** Walks a paginated PostgREST query until the first short page (the server caps pages at 1000 rows). */
+  private async fetchAllPages<T>(
+    endpoint: string,
+    params: URLSearchParams,
+    revalidate: number,
+  ): Promise<SupabaseResponse<T[]>> {
+    const rows: T[] = []
+    for (let offset = 0; ; offset += COURSE_CATALOG_PAGE_SIZE) {
+      const page = new URLSearchParams(params)
+      page.set('limit', String(COURSE_CATALOG_PAGE_SIZE))
+      page.set('offset', String(offset))
+      const result = await this.request<T[]>(`${endpoint}?${page}`, { next: { revalidate } })
+      if (result.error) return { data: null, error: result.error }
+      const data = result.data || []
+      rows.push(...data)
+      if (data.length < COURSE_CATALOG_PAGE_SIZE) return { data: rows, error: null }
+    }
+  }
+
+  private async fetchByIdBatches<T>(
+    endpoint: string,
+    courseIds: number[],
+    params: Record<string, string>,
+    revalidate: number,
+  ): Promise<SupabaseResponse<T[]>> {
+    const ids = courseIds.filter(id => Number.isInteger(id) && id > 0)
+    const rows: T[] = []
+    for (let start = 0; start < ids.length; start += ID_BATCH_SIZE) {
+      const batch = ids.slice(start, start + ID_BATCH_SIZE)
+      const result = await this.fetchAllPages<T>(
+        endpoint,
+        new URLSearchParams({ ...params, course_id: `in.(${batch.join(',')})` }),
+        revalidate,
+      )
+      if (result.error || !result.data) return { data: null, error: result.error || 'Empty response' }
+      rows.push(...result.data)
+    }
+    return { data: rows, error: null }
+  }
+
+  /** Newest edition with a real ampla concorrência cut-off. */
+  async getLatestAmplaEdition(revalidate: number): Promise<SupabaseResponse<number | null>> {
+    const params = new URLSearchParams({
+      select: 'year',
+      modality_code: `eq.${AMPLA_MODALITY_CODE}`,
+      cut_score: 'gt.0',
+      order: 'year.desc',
+      limit: '1',
+    })
+    const result = await this.request<Array<{ year: number }>>(`cut_scores?${params}`, { next: { revalidate } })
+    if (result.error) return { data: null, error: result.error }
+    return { data: result.data?.[0]?.year ?? null, error: null }
+  }
+
+  /** Every ampla concorrência cut-off of one edition. */
+  async getAmplaCutoffsByEdition(year: number, revalidate: number) {
+    const params = new URLSearchParams({
+      select: 'course_id,cut_score',
+      modality_code: `eq.${AMPLA_MODALITY_CODE}`,
+      year: `eq.${year}`,
+      cut_score: 'gt.0',
+      order: 'course_id.asc',
+    })
+    return this.fetchAllPages<{ course_id: number; cut_score: number }>('cut_scores', params, revalidate)
+  }
+
+  /** Ampla concorrência cut-offs of every edition for the given courses (no partial scores). */
+  async getAmplaCutoffHistory(courseIds: number[], revalidate: number) {
+    return this.fetchByIdBatches<{ course_id: number; year: number; cut_score: number }>(
+      'cut_scores',
+      courseIds,
+      {
+        select: 'course_id,year,cut_score',
+        modality_code: `eq.${AMPLA_MODALITY_CODE}`,
+        cut_score: 'gt.0',
+        order: 'course_id.asc,year.desc',
+      },
+      revalidate,
+    )
+  }
+
+  async getWeightsForCourses(courseIds: number[], revalidate: number) {
+    return this.fetchByIdBatches<CourseWeightVector & { course_id: number; year: number }>(
+      'course_weights',
+      courseIds,
+      {
+        select: 'course_id,year,peso_red,peso_ling,peso_mat,peso_ch,peso_cn',
+        order: 'course_id.asc,year.desc',
+      },
+      revalidate,
+    )
   }
 
   /** Search the complete catalog without accent, alias or 1,000-row truncation gaps. */
