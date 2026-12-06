@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     `sisu_leads?${column}=eq.${encodeURIComponent(value)}&revoked_at=is.null&select=id`,
     {
       method: 'PATCH',
-      headers: { Prefer: 'return=minimal' },
+      headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ revoked_at: new Date().toISOString(), nome: null, course_label: null, gap: null }),
     },
   )

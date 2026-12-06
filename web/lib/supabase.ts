@@ -89,7 +89,8 @@ class SupabaseServer {
         return { data: null, error }
       }
 
-      const data = await response.json()
+      const text = await response.text()
+      const data = text ? JSON.parse(text) : null
       const contentRange = response.headers.get('content-range')
       const total = contentRange?.split('/')[1]
       const parsedCount = total && total !== '*' ? Number.parseInt(total, 10) : undefined
