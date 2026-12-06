@@ -217,3 +217,21 @@ test('migração: índices únicos de contato valem só para linhas ativas', () 
   assert.equal(indexes.length, 2)
   for (const index of indexes) assert.match(index, /revoked_at is null/)
 })
+
+for (const [label, status, payload] of [['204 vazia', 204, null], ['200 com []', 200, '[]']] as const) {
+  test(`cancelar responde sucesso com resposta ${label} do Supabase`, async context => {
+    const urls: string[] = []
+    const prefer: Array<string | undefined> = []
+    context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      urls.push(url)
+      prefer.push((init.headers as Record<string, string>).Prefer)
+      return new Response(payload, { status })
+    })
+
+    const response = await postCancel(post('/api/leads/cancelar', { contact: 'a@b.co' }, freshIp()))
+
+    assert.equal(response.status, 200)
+    assert.equal(urls.length, 1)
+    assert.deepEqual(prefer, ['return=representation'])
+  })
+}
