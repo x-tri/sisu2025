@@ -101,3 +101,22 @@ export function parseLeadBody(raw: string): ParseResult<LeadRow> {
     },
   }
 }
+
+export const CANCEL_SUCCESS_MESSAGE = 'Se o contato estava cadastrado, os avisos foram cancelados.'
+
+export type CancelTarget = { column: 'whatsapp' | 'email'; value: string }
+
+export function parseCancelBody(raw: string): ParseResult<CancelTarget> {
+  if (Buffer.byteLength(raw) > MAX_LEAD_BODY_BYTES) return { ok: false, error: 'too_large' }
+  const body = parseObject(raw)
+  if (!body) return { ok: false, error: 'invalid_json' }
+  if (typeof body.website === 'string' && body.website !== '') {
+    return { ok: false, error: 'honeypot' }
+  }
+
+  const contact = typeof body.contact === 'string' ? body.contact.trim() : ''
+  if (isValidEmail(contact)) return { ok: true, value: { column: 'email', value: contact.toLowerCase() } }
+  const whatsapp = normalizeWhatsapp(contact)
+  if (whatsapp) return { ok: true, value: { column: 'whatsapp', value: whatsapp } }
+  return { ok: false, error: 'invalid_contact' }
+}

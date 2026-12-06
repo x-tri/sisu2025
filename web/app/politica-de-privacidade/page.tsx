@@ -120,8 +120,10 @@ export default function PrivacyPage(): JSX.Element {
             enviar avisos de prazos do SISU (inscrição, chamada, lista de espera) e ofertas da Plataforma XTRI.
           </p>
           <p>
-            Para cancelar, responda SAIR no WhatsApp ou use o link de cancelamento no e-mail. Você também pode
-            pedir a exclusão em <a href="mailto:contato@xtri.online">contato@xtri.online</a>.
+            Para cancelar, responda SAIR na mensagem, use a página{' '}
+            <Link href="/cancelar-avisos">xtrisisu.com/cancelar-avisos</Link> ou escreva para{' '}
+            <a href="mailto:contato@xtri.online">contato@xtri.online</a>. Você também pode pedir a exclusão pelo
+            mesmo e-mail.
           </p>
         </section>
 

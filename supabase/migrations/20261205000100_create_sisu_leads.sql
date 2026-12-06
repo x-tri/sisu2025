@@ -20,14 +20,14 @@ create table if not exists public.sisu_leads (
 
 create unique index if not exists sisu_leads_whatsapp_course_uidx
   on public.sisu_leads (whatsapp, course_code)
-  where whatsapp is not null and course_code is not null;
+  where whatsapp is not null and course_code is not null and revoked_at is null;
 create unique index if not exists sisu_leads_email_course_uidx
   on public.sisu_leads (lower(email), course_code)
-  where email is not null and course_code is not null;
+  where email is not null and course_code is not null and revoked_at is null;
 create index if not exists sisu_leads_created_at_idx on public.sisu_leads (created_at);
 
 alter table public.sisu_leads enable row level security;
 revoke all on public.sisu_leads from anon, authenticated;
 
 comment on table public.sisu_leads is
-  'Contatos que consentiram receber avisos do SISU e ofertas da Plataforma XTRI. Retenção até 31/12/2027. Cancelamento: SAIR no WhatsApp ou link no e-mail (revoked_at).';
+  'Contatos que consentiram receber avisos do SISU e ofertas da Plataforma XTRI. Retenção até 31/12/2027. Cancelamento: SAIR no WhatsApp, página /cancelar-avisos ou contato@xtri.online (revoked_at). Os índices únicos valem só para linhas ativas, então quem cancelou pode se recadastrar.';

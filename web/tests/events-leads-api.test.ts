@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { NextRequest } from 'next/server'
 
 import { POST as postEvent } from '../app/api/events/route'
 import { POST as postLead } from '../app/api/leads/route'
+import { POST as postCancel } from '../app/api/leads/cancelar/route'
 import { clientIp } from '../lib/rate-limit'
 import { supabase } from '../lib/supabase'
 
@@ -157,4 +159,58 @@ test('corpo acima do limite pelo stream dá 413 sem Content-Length', async conte
   assert.equal((await postEvent(streamed('/api/events', 3 * 1024))).status, 413)
   assert.equal((await postLead(streamed('/api/leads', 5 * 1024))).status, 413)
   assert.equal(request.mock.callCount(), 0)
+})
+
+const CANCEL_SUCCESS = { message: 'Se o contato estava cadastrado, os avisos foram cancelados.' }
+
+test('POST /api/leads/cancelar revoga as linhas ativas do WhatsApp', async context => {
+  const request = context.mock.method(supabase, 'request', async () => ({ data: null, error: null }))
+  const response = await postCancel(post('/api/leads/cancelar', { contact: '(67) 99999-1234' }, freshIp()))
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), CANCEL_SUCCESS)
+  const [endpoint, options] = request.mock.calls[0].arguments as unknown as [string, RequestInit]
+  assert.equal(endpoint, 'sisu_leads?whatsapp=eq.5567999991234&revoked_at=is.null&select=id')
+  assert.equal(options.method, 'PATCH')
+  assert.ok(!Number.isNaN(Date.parse(JSON.parse(String(options.body)).revoked_at)))
+})
+
+test('cancelar por e-mail normaliza e codifica o valor', async context => {
+  const request = context.mock.method(supabase, 'request', async () => ({ data: null, error: null }))
+  await postCancel(post('/api/leads/cancelar', { contact: ' Ana+x@Exemplo.com ' }, freshIp()))
+  assert.equal(
+    request.mock.calls[0].arguments[0],
+    'sisu_leads?email=eq.ana%2Bx%40exemplo.com&revoked_at=is.null&select=id',
+  )
+})
+
+test('cancelar: inválido 400, honeypot genérico sem gravar, grande 413, falha 500', async context => {
+  const request = context.mock.method(supabase, 'request', async () => ({ data: null, error: null }))
+  context.mock.method(console, 'error', () => {})
+
+  assert.equal((await postCancel(post('/api/leads/cancelar', { contact: 'abc' }, freshIp()))).status, 400)
+  const bot = await postCancel(post('/api/leads/cancelar', { contact: 'a@b.co', website: 'x' }, freshIp()))
+  assert.equal(bot.status, 200)
+  assert.deepEqual(await bot.json(), CANCEL_SUCCESS)
+  const big = await postCancel(post('/api/leads/cancelar', JSON.stringify({ contact: 'x'.repeat(5000) }), freshIp()))
+  assert.equal(big.status, 413)
+  assert.equal(request.mock.callCount(), 0)
+
+  request.mock.mockImplementation(async () => ({ data: null, error: 'boom' }))
+  assert.equal((await postCancel(post('/api/leads/cancelar', { contact: 'a@b.co' }, freshIp()))).status, 500)
+})
+
+test('cancelar: o 6º pedido do mesmo IP dá 429', async context => {
+  context.mock.method(supabase, 'request', async () => ({ data: null, error: null }))
+  const ip = freshIp()
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await postCancel(post('/api/leads/cancelar', { contact: 'a@b.co' }, ip))).status, 200)
+  }
+  assert.equal((await postCancel(post('/api/leads/cancelar', { contact: 'a@b.co' }, ip))).status, 429)
+})
+
+test('migração: índices únicos de contato valem só para linhas ativas', () => {
+  const sql = readFileSync('../supabase/migrations/20261205000100_create_sisu_leads.sql', 'utf8')
+  const indexes = sql.match(/create unique index[^;]+;/g) ?? []
+  assert.equal(indexes.length, 2)
+  for (const index of indexes) assert.match(index, /revoked_at is null/)
 })

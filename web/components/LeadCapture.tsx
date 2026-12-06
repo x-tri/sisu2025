@@ -129,6 +129,7 @@ export default function LeadCapture({ courseCode, courseLabel, gap }: LeadCaptur
         </label>
         <p className={styles.privacy}>
           Veja a <a href="/politica-de-privacidade">política de privacidade</a>.
+          Para parar de receber, <a href="/cancelar-avisos">cancele os avisos</a>.
         </p>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <button type="submit" className={styles.button} disabled={!consent || sending}>

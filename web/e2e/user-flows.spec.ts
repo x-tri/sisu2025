@@ -393,6 +393,21 @@ test('publica a política de privacidade e a vincula no rodapé', async ({ page 
   await expect(page).toHaveURL(/\/politica-de-privacidade$/);
 });
 
+test('cancela os avisos pela página e passa no Axe', async ({ page }) => {
+  await installApiMocks(page);
+  await page.goto('/cancelar-avisos');
+
+  await expect(page.getByRole('heading', { name: 'Cancelar avisos', level: 1 })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(axe.violations.filter(v => v.impact === 'serious' || v.impact === 'critical').map(v => v.id)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Cancelar avisos' }).click();
+  await expect(page.getByText('Informe o WhatsApp com DDD ou o e-mail cadastrado.')).toBeVisible();
+  await page.getByLabel('WhatsApp (com DDD) ou e-mail').fill('(67) 99999-1234');
+  await page.getByRole('button', { name: 'Cancelar avisos' }).click();
+  await expect(page.getByRole('status')).toHaveText('Se o contato estava cadastrado, os avisos foram cancelados.');
+});
+
 test.describe('venda da plataforma após a simulação', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

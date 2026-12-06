@@ -369,6 +369,10 @@ export async function installApiMocks(
       return fulfillJson(route, { message: 'Pronto! Você vai receber os avisos do seu curso.' });
     }
 
+    if (url.pathname === '/api/leads/cancelar' && request.method() === 'POST') {
+      return fulfillJson(route, { message: 'Se o contato estava cadastrado, os avisos foram cancelados.' });
+    }
+
     if (url.pathname === '/api/filters') {
       const type = url.searchParams.get('type');
       if (type === 'states') return fulfillJson(route, ['MS']);
