@@ -1,0 +1,33 @@
+1. SCREEN RECORDING
+Demo video URL: (to be added: a recording made on a physical iPhone)
+The recording shows:
+- App launch and the home screen with the SISU statistics
+- Typing the five ENEM scores
+- Choosing a state and a course
+- The result screen comparing the weighted average with the cut-off score
+The app has no account, no purchase, no user generated content and asks for no permission.
+
+2. APP PURPOSE
+Problem it solves: Brazilian students apply to public universities through SISU with their ENEM exam scores, and each course weighs the five exams differently. It is hard to know where a score is enough.
+Value it provides: the student types the five scores once and sees, course by course, whether the weighted average is above the cut-off score of previous SISU editions.
+
+3. ACCESS INSTRUCTIONS AND TEST CREDENTIALS
+No account or login exists. Every feature is open from the first launch.
+Steps to reach the core features:
+1. On the home screen tap "Simular minha nota".
+2. Type five scores from 0 to 1000, for example 900, 780, 760, 790 and 900, then tap "Continuar".
+3. Choose a state, for example "MG" (Minas Gerais), then tap "Continuar".
+4. Tap any course in the list to open its result.
+5. On the result screen, tap another year to compare editions.
+
+4. EXTERNAL SERVICES
+Service / Purpose
+https://xtrisisu.com/api (our own server, Next.js with a PostgreSQL database on Supabase) / course list, weights, cut-off scores and statistics
+No third party SDK, no analytics SDK, no advertising and no sign-in provider is used.
+The app sends one anonymous event when a result is shown: the course code and a random identifier that lasts until the app is closed. The scores are never sent.
+
+5. REGIONAL DIFFERENCES
+This app works the same in every region. Its content is in Portuguese and covers Brazilian universities only.
+
+6. REGULATED INDUSTRY DOCUMENTATION
+Not applicable. The cut-off scores and application numbers are public data published by the Brazilian Ministry of Education at sisu.mec.gov.br. The app is independent and is not affiliated with the Ministry of Education or the Brazilian government, as stated in the app description.

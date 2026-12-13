@@ -1,0 +1,20 @@
+O Passei no SISU compara as suas notas do ENEM com a nota de corte de cada curso do SISU.
+
+COMO FUNCIONA
+1. Digite as cinco notas do ENEM: Redação, Linguagens, Humanas, Natureza e Matemática.
+2. Escolha o estado onde quer estudar.
+3. Toque em um curso e veja na hora se a sua média passaria.
+
+O QUE VOCÊ VÊ
+- A sua média calculada com os pesos que cada curso aplica a cada prova.
+- A nota de corte da ampla concorrência e de cada modalidade de cotas, com o número de vagas.
+- As edições anteriores do SISU, para comparar a nota de corte ano a ano.
+- Quantos pontos sobraram ou faltaram para a nota de corte.
+- Os cursos mais simulados pelos alunos nos últimos 30 dias.
+- Os cursos com mais inscrições, as ofertas mais disputadas e as maiores notas de corte.
+
+SEUS DADOS
+As notas ficam salvas só no seu aparelho. O app não pede cadastro, nome, e-mail nem telefone. Para montar o ranking dos cursos mais simulados, registramos de forma anônima qual curso foi simulado, sem as suas notas.
+
+AVISO
+O resultado é uma simulação feita com as notas de corte de edições anteriores, não uma garantia de vaga. O Passei no SISU é um aplicativo independente da XTRI, sem vínculo com o MEC nem com o Governo Federal. Fonte dos dados: sisu.mec.gov.br.
