@@ -148,6 +148,7 @@ interface YearCutScore {
 
 interface EnemWeights {
   year: number;
+  semester?: number;
   pesos: {
     redacao: number | null;
     linguagens: number | null;
@@ -181,6 +182,7 @@ interface CourseApiResponse {
   weights_history: EnemWeights[];
   cut_scores: Array<{
     year: number;
+    semester?: number;
     modalities: Array<{
       code: number | null;
       name: string;
@@ -331,6 +333,7 @@ function getAvailableModalities(references: CourseReference[]): AvailableModalit
 function toCourseDetailData(data: CourseApiResponse): CourseData {
   const weights = data.weights_history.map(weight => ({
     year: weight.year,
+    semester: weight.semester ?? 1,
     peso_red: weight.pesos.redacao,
     peso_ling: weight.pesos.linguagens,
     peso_mat: weight.pesos.matematica,
@@ -349,7 +352,9 @@ function toCourseDetailData(data: CourseApiResponse): CourseData {
     for (const modality of yearData.modalities) {
       const reference = modality.reference
         || data.references.find(item => (
-          item.edition === yearData.year && item.modalityId === String(modality.code ?? '')
+          item.edition === yearData.year
+          && (item.semester ?? 1) === (yearData.semester ?? 1)
+          && item.modalityId === String(modality.code ?? '')
         ))
         || null;
       const partialScores = (reference?.partialScores || modality.partial_scores || [])
@@ -362,6 +367,7 @@ function toCourseDetailData(data: CourseApiResponse): CourseData {
       const finalCutoff = reference?.cutoff;
       cutScores.push({
         year: yearData.year,
+        semester: yearData.semester ?? 1,
         modality_code: modality.code,
         modality_name: modality.name,
         cut_score: typeof finalCutoff === 'number'
@@ -784,7 +790,9 @@ export default function Home() {
 
     const reference = selection.reference;
     const sameEditionWeights = courseResponse.weights_history.find(weight => (
-      weight.year === reference.edition && reference.weightsEdition === reference.edition
+      weight.year === reference.edition
+      && (weight.semester ?? 1) === (reference.semester ?? 1)
+      && reference.weightsEdition === reference.edition
     )) || null;
     const calculationWeights = toCalculationWeights(sameEditionWeights);
     const weightCandidates = sameEditionWeights

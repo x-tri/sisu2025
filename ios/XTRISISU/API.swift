@@ -52,6 +52,7 @@ enum API {
         let year = try! decoder.decode(YearScores.self, from: Data(json.utf8))
         assert(year.ampla?.cut == 567.14)        // a quota named "ampla" is not ampla concorrência
         assert(year.modalities[2].cut == nil)    // a zero cut score means "no data"
+        assert(year.id == 20261)                 // no semester in the payload means the first
     }
 }
 
@@ -109,6 +110,7 @@ struct CourseInfo: Decodable {
 
 struct WeightSet: Decodable {
     let year: Int
+    let semester: Int?
     let pesos: SubjectValues
     let minimos: SubjectValues?
 }
@@ -121,10 +123,13 @@ struct SubjectValues: Decodable {
     var ordered: [Double?] { [redacao, linguagens, humanas, natureza, matematica] }
 }
 
+/// One SISU edition: a year and, for the years with two selections, a semester.
 struct YearScores: Decodable, Identifiable {
     let year: Int
+    let semester: Int?
     let modalities: [Modality]
-    var id: Int { year }
+    /// Sorts newest first: 2023/2 is 20232, 2023/1 is 20231.
+    var id: Int { year * 10 + (semester ?? 1) }
 
     /// 41 is the SISU id of ampla concorrência; quota names can also contain "ampla".
     var ampla: Modality? { modalities.first { $0.modalityCode == 41 } }

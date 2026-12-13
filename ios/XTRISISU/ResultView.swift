@@ -8,7 +8,7 @@ struct ResultView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var detail: CourseDetail?
     @State private var failed = false
-    @State private var year: Int?
+    @State private var editionID: Int?
 
     var body: some View {
         Group {
@@ -35,7 +35,7 @@ struct ResultView: View {
         do {
             let loaded = try await API.course(code: code)
             detail = loaded
-            year = loaded.cutScores.map(\.year).max()
+            editionID = loaded.cutScores.map(\.id).max()
         } catch {
             failed = true
         }
@@ -44,12 +44,17 @@ struct ResultView: View {
     @ViewBuilder
     private func content(_ detail: CourseDetail) -> some View {
         let course = detail.course
-        let selected = detail.cutScores.first { $0.year == year }
+        let editions = detail.cutScores.sorted { $0.id > $1.id }
+        let selected = editions.first { $0.id == editionID }
         let ampla = selected?.ampla
-        // Weights change between editions, so a cut score is only compared with its own year's.
-        let weights = detail.weightsHistory?.first { $0.year == year }
+        // Weights change between editions, so a cut score is only compared with its own edition's.
+        let weights = detail.weightsHistory?.first { $0.year == selected?.year && ($0.semester ?? 1) == (selected?.semester ?? 1) }
         let average = scores.average(weights?.pesos.ordered ?? [])
-        let edition = year.map { String($0) } ?? "–"
+        // Only the years with two selections need the semester to tell them apart.
+        let label = { (edition: YearScores) in
+            editions.filter { $0.year == edition.year }.count > 1 ? "\(edition.year)/\(edition.semester ?? 1)" : String(edition.year)
+        }
+        let edition = selected.map(label) ?? "–"
         let issues = average.map { scores.belowMinimum(weights?.minimos, average: $0) } ?? []
         let verdict = Verdict.of(average: average, cutoff: ampla?.cut, belowMinimum: issues)
 
@@ -71,11 +76,19 @@ struct ResultView: View {
                     Stat(label: "Corte \(edition)", value: ampla?.cut?.score ?? "–")
                 }
 
-                if detail.cutScores.count > 1 {
-                    Picker("Edição do SISU", selection: $year) {
-                        ForEach(detail.cutScores.map(\.year).sorted(by: >), id: \.self) { Text(String($0)).tag(Int?.some($0)) }
+                if editions.count > 1 {
+                    let picker = Picker("Edição do SISU", selection: $editionID) {
+                        ForEach(editions) { Text(label($0)).tag(Int?.some($0.id)) }
                     }
-                    .pickerStyle(.segmented)
+                    // Up to 13 editions do not fit side by side.
+                    if editions.count > 8 {
+                        LabeledContent("Edição do SISU") { picker.pickerStyle(.menu) }
+                            .padding(.horizontal)
+                            .padding(.vertical, 4)
+                            .chunky()
+                    } else {
+                        picker.pickerStyle(.segmented)
+                    }
                 }
 
                 if let weights {

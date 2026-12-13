@@ -582,6 +582,31 @@ class SupabaseServer {
   }
 
   /**
+   * First-semester rows of the full edition series. The year tables keep only the
+   * second semester of the years that had two selections.
+   */
+  async getFirstSemesterHistory(courseId: number) {
+    const filter = { course_id: `eq.${courseId}`, semestre: 'eq.1' }
+    const [scores, weights] = await Promise.all([
+      this.request<Array<Omit<CutScore, 'id'>>>(`cut_scores_edicoes?${new URLSearchParams({
+        ...filter,
+        select: 'course_id,year:ano,semestre,modality_code,modality_name,cut_score,applicants,vacancies,captured_at:coletado_utc',
+      })}`),
+      this.request<Array<Omit<CourseWeights, 'id'>>>(`course_weights_edicoes?${new URLSearchParams({
+        ...filter,
+        select: 'course_id,year:ano,semestre,peso_red,peso_ling,peso_mat,peso_ch,peso_cn,min_red,min_ling,min_mat,min_ch,min_cn,min_enem',
+      })}`),
+    ])
+
+    // The edition tables have no row id, and nothing reads it for these rows.
+    return {
+      cut_scores: (scores.data || []).map((row): CutScore => ({ ...row, id: 0 })),
+      weights: (weights.data || []).map((row): CourseWeights => ({ ...row, id: 0 })),
+      error: scores.error || weights.error,
+    }
+  }
+
+  /**
    * Get approved students for a course
    */
   async getApprovedStudents(courseId: number, page = 1, limit = 50, year?: number) {
@@ -635,6 +660,7 @@ export interface CourseWeights {
   id: number
   course_id: number
   year: number
+  semestre?: number | null
   peso_red: number | null
   peso_ling: number | null
   peso_mat: number | null
@@ -652,6 +678,7 @@ export interface CutScore {
   id: number
   course_id: number
   year: number
+  semestre?: number | null
   modality_code: number | null
   modality_name: string
   cut_score: number | null

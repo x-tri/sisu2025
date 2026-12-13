@@ -1,3 +1,4 @@
+import { semesterOf } from '@/lib/course-editions'
 import type { CourseWeights, CutScore } from '@/lib/supabase'
 import type {
   CourseProvenance,
@@ -103,6 +104,7 @@ export function buildCourseReference(
   return {
     courseCode,
     edition: score.year,
+    semester: semesterOf(score),
     modalityId: score.modality_code === null ? '' : String(score.modality_code),
     modalityOfficialName: score.modality_name,
     cutoff: isValidReferenceScore(score.cut_score) ? score.cut_score : null,

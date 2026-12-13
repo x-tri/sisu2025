@@ -36,6 +36,8 @@ export interface EnemMinimums {
 export interface CutoffReference {
   courseCode: number
   edition: number
+  /** 1 or 2: some years had two selections. */
+  semester?: number
   modalityId: string
   modalityOfficialName: string
   cutoff: number | null

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { semesterOf, withMissingEditions } from '@/lib/course-editions'
 import {
   buildCourseProvenance,
   buildCourseReference,
 } from '@/lib/course-reference'
-import { supabase } from '@/lib/supabase'
+import { supabase, type CutScore } from '@/lib/supabase'
 import type { CourseReference } from '@/types/course'
 
 interface RouteParams {
@@ -49,33 +50,51 @@ export async function GET(
       )
     }
 
-    // Transform cut scores to a more usable format
     const course = result.data
-    const scoresByYear = new Map<number, typeof course.cut_scores>()
+    // The year tables lack the first semester of the years with two selections.
+    const history = await supabase.getFirstSemesterHistory(course.id)
+    if (history.error) {
+      // The course still answers with what the year tables hold.
+      console.error('Error fetching first-semester history from Supabase:', history.error)
+    }
+    const cutScores = withMissingEditions(
+      course.cut_scores,
+      history.cut_scores,
+      score => score.modality_code ?? score.modality_name
+    )
+    const weights = withMissingEditions(course.weights, history.weights)
+    const editionOf = (row: { year: number; semestre?: number | null }) => (
+      `${row.year}-${semesterOf(row)}`
+    )
 
-    for (const score of course.cut_scores) {
-      const year = score.year
-      if (!scoresByYear.has(year)) {
-        scoresByYear.set(year, [])
+    // Transform cut scores to a more usable format
+    const scoresByEdition = new Map<string, CutScore[]>()
+    for (const score of cutScores) {
+      const edition = editionOf(score)
+      if (!scoresByEdition.has(edition)) {
+        scoresByEdition.set(edition, [])
       }
-      scoresByYear.get(year)!.push(score)
+      scoresByEdition.get(edition)!.push(score)
     }
 
     // Get latest weights
-    const latestWeights = course.weights[0] || null
+    const latestWeights = weights[0] || null
     const generatedAt = new Date()
-    const weightsByEdition = new Map(course.weights.map(weight => [weight.year, weight]))
-    const referencesByScoreId = new Map<number, CourseReference>()
-    for (const score of course.cut_scores) {
+    const weightsByEdition = new Map(weights.map(weight => [editionOf(weight), weight]))
+    const referencesByScore = new Map<CutScore, CourseReference>()
+    for (const score of cutScores) {
       const reference = buildCourseReference(
         course.code,
         score,
-        weightsByEdition.get(score.year) || null,
+        weightsByEdition.get(editionOf(score)) || null,
         generatedAt
       )
-      if (reference) referencesByScoreId.set(score.id, reference)
+      if (reference) referencesByScore.set(score, reference)
     }
-    const references = Array.from(referencesByScoreId.values())
+    // `references` keeps one entry per year and modality, as its consumers expect;
+    // the first-semester ones travel inside `cut_scores`.
+    const references = course.cut_scores
+      .flatMap(score => referencesByScore.get(score) ?? [])
       .sort((left, right) => (
         right.edition - left.edition
         || left.modalityOfficialName.localeCompare(right.modalityOfficialName, 'pt-BR')
@@ -113,6 +132,7 @@ export async function GET(
       },
       weights: latestWeights ? {
         year: latestWeights.year,
+        semester: semesterOf(latestWeights),
         pesos: {
           redacao: latestWeights.peso_red,
           linguagens: latestWeights.peso_ling,
@@ -129,21 +149,22 @@ export async function GET(
           enem: latestWeights.min_enem,
         },
       } : null,
-      cut_scores: Array.from(scoresByYear.entries())
-        .sort(([leftYear], [rightYear]) => rightYear - leftYear)
-        .map(([year, scores]) => ({
-          year,
+      // Newest edition first: `cutScores` is already in that order.
+      cut_scores: Array.from(scoresByEdition.values())
+        .map(scores => ({
+          year: scores[0].year,
+          semester: semesterOf(scores[0]),
           modalities: scores
             .filter(score => {
               if (!requestedModalityId) return true
-              return referencesByScoreId.get(score.id)?.modalityId === requestedModalityId
+              return referencesByScore.get(score)?.modalityId === requestedModalityId
             })
             .sort((left, right) => left.modality_name.localeCompare(
               right.modality_name,
               'pt-BR'
             ))
             .map(score => {
-              const reference = referencesByScoreId.get(score.id)
+              const reference = referencesByScore.get(score)
 
               return {
                 // Legacy aliases are preserved for existing consumers.
@@ -166,8 +187,9 @@ export async function GET(
               }
             }),
         })),
-      weights_history: course.weights.map(w => ({
+      weights_history: weights.map(w => ({
         year: w.year,
+        semester: semesterOf(w),
         pesos: {
           redacao: w.peso_red,
           linguagens: w.peso_ling,
