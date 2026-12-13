@@ -4,6 +4,7 @@ import Foundation
 // reference logic stay on the server.
 enum API {
     static let base = URL(string: "https://xtrisisu.com/api")!
+    static let privacyPolicy = URL(string: "https://xtrisisu.com/politica-de-privacidade")!
 
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()

@@ -41,6 +41,12 @@ struct HomeView: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl)
                 }
+                // App Review asks for the policy to be reachable from inside the app (guideline 5.1.1).
+                Link("Política de privacidade", destination: API.privacyPolicy)
+                    .font(.footnote.weight(.semibold))
+                    .underline()
+                    .foregroundStyle(Theme.accentEdge)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .padding(Space.l)
         }
@@ -178,14 +184,16 @@ private struct Hero: View {
     var body: some View {
         Group {
             if let trending {
-                VStack(alignment: .leading, spacing: Space.l) {
-                    VStack(alignment: .leading, spacing: Space.xs) {
+                // Centered like the podium below it; left-aligned, the title left a hole on its right.
+                VStack(spacing: Space.l) {
+                    VStack(spacing: Space.xs) {
                         Text("Em alta · últimos \(trending.days) dias")
                             .font(.caption.weight(.bold))
                             .textCase(.uppercase)
                             .opacity(0.75)
-                        Text("O que a galera está simulando").font(.display)
+                        Text("O que a galera está simulando").font(.display).multilineTextAlignment(.center)
                     }
+                    .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                     HStack(alignment: .bottom, spacing: Space.s) {
@@ -195,6 +203,7 @@ private struct Hero: View {
                     }
                     Text("\(trending.students.grouped) alunos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte deles que simulou cada curso.")
                         .font(.caption)
+                        .multilineTextAlignment(.center)
                         .opacity(0.8)
                 }
                 .padding(Space.xl)
