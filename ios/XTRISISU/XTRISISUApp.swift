@@ -46,7 +46,9 @@ struct ScoresStep: View {
         @Bindable var scores = scores
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                StepTitle("Quais foram suas notas no ENEM?")
+                MascotSays(scores.complete
+                    ? "Anotado! Sua média simples é \((scores.values.reduce(0, +) / 5).score). Bora ver onde dá para passar?"
+                    : "Oi! Me conta: quais foram suas notas no ENEM?")
                 Text("Digite as cinco notas, de 0 a 1000. Elas ficam salvas só neste aparelho.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -103,7 +105,9 @@ struct StateStep: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                StepTitle("Em qual estado você quer estudar?")
+                MascotSays(state.isEmpty
+                    ? "Em qual estado você quer estudar?"
+                    : "\(Self.names[state] ?? state), boa! Se for isso mesmo, é só continuar.")
                 if states.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                     ForEach(states, id: \.self) { uf in

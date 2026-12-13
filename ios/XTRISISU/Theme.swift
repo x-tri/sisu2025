@@ -75,3 +75,42 @@ struct StepTitle: View {
         Text(text).font(.title2.weight(.heavy)).accessibilityAddTraits(.isHeader)
     }
 }
+
+/// The mascot asks each question and reacts to the answers, in a speech bubble.
+struct MascotSays: View {
+    let text: String
+    let mood: Mood
+    init(_ text: String, mood: Mood = .ok) { self.text = text; self.mood = mood }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            MascotFace(size: 76, mood: mood)
+            Text(text)
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .chunky()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .animation(.snappy, value: text)
+    }
+}
+
+/// The mascot's poses; the raw value is the image name in the asset catalog.
+enum Mood: String {
+    case ok = "Mascot", happy = "MascotHappy", sad = "MascotSad", thinking = "MascotThinking"
+}
+
+struct MascotFace: View {
+    let size: CGFloat
+    var mood = Mood.ok
+
+    var body: some View {
+        Image(mood.rawValue)
+            .resizable()
+            .frame(width: size, height: size)
+            .clipShape(.rect(cornerRadius: size * 0.26))
+            .accessibilityHidden(true)
+    }
+}

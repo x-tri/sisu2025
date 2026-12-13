@@ -127,8 +127,12 @@ struct ResultView: View {
                     Chart(partials) {
                         LineMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
                         PointMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
+                            .annotation(position: .top, spacing: 4) { [score = $0.score] in
+                                Text(score.score).font(.caption2.weight(.bold).monospacedDigit())
+                            }
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
+                    .chartXScale(range: .plotDimension(padding: 24))  // room for the first and last labels
                     .frame(height: 180)
                     .padding()
                     .chunky()
@@ -150,25 +154,25 @@ struct VerdictBanner: View {
     let edition: String
 
     var body: some View {
-        let look: (icon: String, title: String, text: String, fill: Color, ink: Color) = switch verdict {
+        let look: (mood: Mood, title: String, text: String, fill: Color, ink: Color) = switch verdict {
         case .above(let points):
-            ("checkmark.seal.fill", "Você passaria!",
+            (.happy, "Você passaria!",
              "Sua média ficou \(points.score) acima do corte da ampla concorrência de \(edition).", Theme.green, Theme.greenEdge)
         case .below(let points):
-            ("xmark.seal.fill", "Ainda não deu",
-             "Faltaram \(points.score) pontos para o corte da ampla concorrência de \(edition).", Theme.red, Theme.redEdge)
+            (.sad, "Ainda não deu",
+             "Faltaram \(points.score) pontos para o corte da ampla concorrência de \(edition). Bora simular outro curso?", Theme.red, Theme.redEdge)
         case .belowMinimum(let subjects):
-            ("exclamationmark.triangle.fill", "Abaixo da nota mínima",
+            (.sad, "Abaixo da nota mínima",
              "Este curso exige uma nota mínima que você não atingiu em: \(subjects.joined(separator: ", ")).", Theme.red, Theme.redEdge)
         case .noCutoff:
-            ("questionmark.circle.fill", "Sem nota de corte",
+            (.thinking, "Sem nota de corte",
              "Não há nota de corte da ampla concorrência em \(edition) para comparar.", Theme.blue, Color(white: 0.25))
         case .noAverage:
-            ("questionmark.circle.fill", "Sem pesos nesta edição",
+            (.thinking, "Sem pesos nesta edição",
              "Os pesos de \(edition) não estão disponíveis, então não dá para calcular sua média.", Theme.blue, Color(white: 0.25))
         }
-        HStack(spacing: 12) {
-            Image(systemName: look.icon).font(.system(size: 40)).foregroundStyle(look.fill).accessibilityHidden(true)
+        HStack(alignment: .top, spacing: 12) {
+            MascotFace(size: 76, mood: look.mood)
             VStack(alignment: .leading, spacing: 2) {
                 Text(look.title).font(.title3.weight(.heavy)).foregroundStyle(look.ink)
                 Text(look.text).font(.subheadline)

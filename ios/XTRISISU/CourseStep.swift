@@ -11,7 +11,7 @@ struct CourseStep: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                StepTitle("Qual curso você quer em \(state)?")
+                MascotSays(says, mood: failed || (courses.isEmpty && !loading) ? .thinking : .ok)
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                     TextField("Curso, universidade ou cidade", text: $text)
@@ -22,19 +22,9 @@ struct CourseStep: View {
                 .chunky()
 
                 if failed {
-                    ContentUnavailableView {
-                        Label("Não foi possível carregar", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text("Confira sua conexão e tente de novo.")
-                    } actions: {
-                        Button("Tentar de novo") { Task { await load() } }
-                    }
-                } else if courses.isEmpty {
-                    if loading {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-                    } else {
-                        ContentUnavailableView.search(text: text)
-                    }
+                    Button("Tentar de novo") { Task { await load() } }.buttonStyle(ChunkyButtonStyle())
+                } else if courses.isEmpty && loading {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
 
                 LazyVStack(spacing: 12) {
@@ -58,6 +48,12 @@ struct CourseStep: View {
             await load()
         }
         .step(3)
+    }
+
+    private var says: String {
+        if failed { return "Ih, não consegui carregar os cursos. Confere a internet e tenta de novo?" }
+        if courses.isEmpty && !loading { return "Não achei nada com esse nome em \(state). Tenta escrever de outro jeito?" }
+        return "Qual curso você quer em \(state)? Toca em um que eu faço a conta."
     }
 
     private func verdict(_ course: CourseSummary) -> Verdict {
