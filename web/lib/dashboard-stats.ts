@@ -20,7 +20,27 @@ export interface DashboardOffer {
   cutoff?: number
 }
 
+/** One simulation event of `funnel_events`. */
+export interface DashboardEventRow {
+  event: string
+  session_id: string
+  course_code: number | null
+}
+
+/** What students simulated on the site and in the app, over the last `days`. */
+export interface DashboardTrending {
+  days: number
+  students: number
+  simulations: number
+  /** Share of the simulations with a verdict that would pass, from 0 to 1. */
+  passRate: number | null
+  /** `share` is the part of the students who simulated the course, from 0 to 1. */
+  courses: Array<{ name: string; students: number; share: number }>
+}
+
 export interface DashboardStats {
+  /** Null while too few students simulated for a ranking to mean anything. */
+  trending: DashboardTrending | null
   totals: { courses: number; institutions: number; states: number; applications: number }
   /** Applications summed over every offer with the same course name. */
   mostChosen: { edition: number | null; courses: Array<{ name: string; applicants: number; offers: number }> }
@@ -30,6 +50,48 @@ export interface DashboardStats {
 }
 
 const TOP = 10
+// Below this, one student moves a share by several points.
+const MIN_TRENDING_STUDENTS = 30
+
+/**
+ * Ranking of the courses students simulated. A student counts once per course,
+ * however many offers of it they opened. `events` are the result events of the
+ * period; a session id stands for one student.
+ */
+export function buildTrending(
+  catalog: CourseSearchItem[],
+  events: DashboardEventRow[],
+  days: number,
+): DashboardTrending | null {
+  const names = new Map(catalog.map(course => [course.code, course.name.trim()]))
+  const students = new Set<string>()
+  const byName = new Map<string, Set<string>>()
+  let simulations = 0
+  let passed = 0
+  let missed = 0
+  for (const row of events) {
+    const name = row.course_code === null ? undefined : names.get(row.course_code)
+    if (!name) continue
+    if (row.event === 'result_pass') passed += 1
+    if (row.event === 'result_gap') missed += 1
+    if (row.event !== 'result_view') continue
+    simulations += 1
+    students.add(row.session_id)
+    byName.set(name, (byName.get(name) || new Set<string>()).add(row.session_id))
+  }
+  if (students.size < MIN_TRENDING_STUDENTS) return null
+
+  return {
+    days,
+    students: students.size,
+    simulations,
+    passRate: passed + missed > 0 ? passed / (passed + missed) : null,
+    courses: Array.from(byName, ([name, sessions]) => (
+      { name, students: sessions.size, share: sessions.size / students.size }
+    )).sort((left, right) => right.students - left.students || left.name.localeCompare(right.name, 'pt-BR'))
+      .slice(0, TOP),
+  }
+}
 
 /**
  * Rankings for the app's home dashboard. `applicantRows` are every ampla row of
@@ -40,6 +102,7 @@ export function buildDashboardStats(
   catalog: CourseSearchItem[],
   applicants: { edition: number | null; rows: DashboardScoreRow[] },
   cutoffs: { edition: number | null; rows: DashboardScoreRow[] },
+  trending: DashboardTrending | null = null,
   now = new Date(),
 ): DashboardStats {
   const courses = new Map(catalog.map(course => [course.id, course]))
@@ -75,6 +138,7 @@ export function buildDashboardStats(
   )
 
   return {
+    trending,
     totals: {
       courses: catalog.length,
       institutions: distinct(catalog.map(course => course.university)),

@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server'
 
-import { buildDashboardStats, type DashboardScoreRow, type DashboardStats } from '@/lib/dashboard-stats'
+import {
+  buildDashboardStats,
+  buildTrending,
+  type DashboardEventRow,
+  type DashboardScoreRow,
+  type DashboardStats,
+} from '@/lib/dashboard-stats'
 import { supabase } from '@/lib/supabase'
 import { createTtlCache } from '@/lib/ttl-cache'
 
@@ -11,15 +17,17 @@ const PAGE_SIZE = 1000
 // About 7,000 offers publish ampla applicants in one edition; the cap only stops a runaway loop.
 const MAX_PAGES = 30
 const EDITIONS_TO_PROBE = 6
+const TRENDING_DAYS = 30
 const CACHE_CONTROL = 'public, s-maxage=3600, stale-while-revalidate=86400'
 
-type StatsResult = { status: number; body: DashboardStats | { error: string } }
+type StatsResult = { status: number; body: DashboardStats | { error: string }; partial?: boolean }
 
 // The rankings only change on a data sync, and measuring them reads about ten pages.
 const statsCache = createTtlCache<string, StatsResult>({
   ttlMs: 6 * 60 * 60_000,
   maxEntries: 1,
-  shouldKeep: result => result.status === 200,
+  // An answer without the students' part is served once, then measured again.
+  shouldKeep: result => result.status === 200 && !result.partial,
 })
 
 const failed = (error: string): StatsResult => {
@@ -55,14 +63,45 @@ async function latestEditionRows(column: Column, page: Record<string, string>) {
   return { edition: null, rows: [], error: null }
 }
 
+/**
+ * Result events of the last `TRENDING_DAYS`, newest first. Null when they cannot
+ * be read, so the official numbers are still served.
+ */
+async function recentEvents(now: Date): Promise<DashboardEventRow[] | null> {
+  const since = new Date(now.getTime() - TRENDING_DAYS * 24 * 60 * 60_000).toISOString()
+  const rows: DashboardEventRow[] = []
+  // shortcut: reads at most 30,000 events, so in a busier month the ranking covers fewer
+  // days than it says; move the count to an SQL function when a month passes that.
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const result = await supabase.request<DashboardEventRow[]>(`funnel_events?${new URLSearchParams({
+      select: 'event,session_id,course_code',
+      event: 'in.(result_view,result_pass,result_gap)',
+      course_code: 'not.is.null',
+      created_at: `gte.${since}`,
+      order: 'id.desc',
+      limit: String(PAGE_SIZE),
+      offset: String(page * PAGE_SIZE),
+    })}`)
+    if (result.error || !result.data) {
+      console.error('Dashboard events query failed:', result.error || 'Incomplete rows')
+      return null
+    }
+    rows.push(...result.data)
+    if (result.data.length < PAGE_SIZE) break
+  }
+  return rows
+}
+
 async function measureStats(): Promise<StatsResult> {
   const applicantsPage = (page: number) => (
     { order: 'id.asc', limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) }
   )
-  const [catalog, applicants, cutoffs] = await Promise.all([
+  const now = new Date()
+  const [catalog, applicants, cutoffs, events] = await Promise.all([
     supabase.getCourseCatalog(),
     latestEditionRows('applicants', applicantsPage(0)),
     latestEditionRows('cut_score', { order: 'cut_score.desc', limit: '10' }),
+    recentEvents(now),
   ])
   const error = catalog.error || applicants.error || cutoffs.error
   if (error || !catalog.data) return failed(error || 'Course catalog unavailable')
@@ -76,14 +115,20 @@ async function measureStats(): Promise<StatsResult> {
     applicants.rows.push(...result.data)
   }
 
-  return { status: 200, body: buildDashboardStats(catalog.data, applicants, cutoffs) }
+  const trending = events && buildTrending(catalog.data, events, TRENDING_DAYS)
+  return {
+    status: 200,
+    body: buildDashboardStats(catalog.data, applicants, cutoffs, trending, now),
+    partial: events === null,
+  }
 }
 
 /**
  * GET /api/stats
  *
- * Aggregated rankings for the app's home dashboard: most chosen courses, most
- * disputed offers and highest cut scores, all in ampla concorrência.
+ * Aggregated numbers for the app's home dashboard: what students simulated in
+ * the last days, then the most chosen courses, most disputed offers and highest
+ * cut scores of the SISU, all in ampla concorrência.
  */
 export async function GET(): Promise<NextResponse> {
   const result = await statsCache.get('stats', measureStats)

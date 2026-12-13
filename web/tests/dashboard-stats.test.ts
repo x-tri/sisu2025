@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildDashboardStats } from '../lib/dashboard-stats'
+import { buildDashboardStats, buildTrending } from '../lib/dashboard-stats'
 import type { CourseSearchItem } from '../types/course'
 
 const course = (id: number, name: string, university: string, state: string): CourseSearchItem => ({
@@ -36,6 +36,7 @@ test('monta os rankings do dashboard a partir das linhas de ampla concorrência'
         { course_id: 1, cut_score: 812.48, vacancies: 160 },
       ],
     },
+    null,
     new Date('2026-12-13T12:00:00Z'),
   )
 
@@ -53,4 +54,40 @@ test('monta os rankings do dashboard a partir das linhas de ampla concorrência'
   )
   assert.deepEqual(stats.highestCutoffs.edition, 2026)
   assert.deepEqual(stats.highestCutoffs.offers.map(offer => [offer.code, offer.cutoff]), [[20, 833.86], [10, 812.48]])
+})
+
+test('conta um aluno por curso simulado e mede quantas simulações passariam', () => {
+  const catalog = [
+    course(1, 'Medicina', 'Universidade Federal de Minas Gerais', 'MG'),
+    course(2, 'Medicina ', 'Universidade Federal do Rio de Janeiro', 'RJ'), // mesmo curso, outra oferta
+    course(3, 'Direito', 'Universidade Federal de Minas Gerais', 'MG'),
+  ]
+  const view = (student: number, code: number | null, event = 'result_view') => (
+    { event, session_id: `aluno-${student}`, course_code: code }
+  )
+  // 40 alunos: todos simulam Medicina (o aluno 0 em duas ofertas), 10 também Direito.
+  const events = [
+    ...Array.from({ length: 40 }, (_, student) => view(student, 10)),
+    view(0, 20),
+    ...Array.from({ length: 10 }, (_, student) => view(student, 30)),
+    view(1, 999),                 // curso fora do catálogo: fica fora
+    view(2, null),                // sem curso: fica fora
+    view(3, 10, 'result_pass'),
+    view(4, 10, 'result_gap'),
+    view(5, 30, 'result_gap'),
+    view(6, 30, 'result_gap'),
+  ]
+
+  assert.deepEqual(buildTrending(catalog, events, 30), {
+    days: 30,
+    students: 40,
+    simulations: 51,
+    passRate: 0.25,
+    courses: [
+      { name: 'Medicina', students: 40, share: 1 },
+      { name: 'Direito', students: 10, share: 0.25 },
+    ],
+  })
+  // Poucos alunos não fazem um ranking.
+  assert.equal(buildTrending(catalog, events.slice(0, 29), 30), null)
 })
