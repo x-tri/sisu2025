@@ -224,7 +224,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         state: state || undefined,
       }
       const result = query
-        ? await supabase.searchCourseCatalog(query, limit, offset)
+        ? await supabase.searchCourseCatalog(query, limit, offset, state || undefined)
         : await supabase.searchCoursesPaginated(searchFilters, limit, offset)
 
       if (result.error) {

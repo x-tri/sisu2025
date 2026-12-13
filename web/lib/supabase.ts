@@ -150,12 +150,14 @@ class SupabaseServer {
   async searchCourseCatalog(
     query: string,
     limit = 20,
-    offset = 0
+    offset = 0,
+    state?: string
   ): Promise<SupabaseResponse<CourseSearchItem[]>> {
     const catalog = await this.getCourseCatalog()
     if (catalog.error || !catalog.data) return catalog
 
-    const result = searchCatalog(catalog.data, query, limit, offset)
+    const courses = state ? catalog.data.filter(course => course.state === state) : catalog.data
+    const result = searchCatalog(courses, query, limit, offset)
     return { data: result.courses, error: null, count: result.total }
   }
 

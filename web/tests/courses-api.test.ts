@@ -186,3 +186,16 @@ test('GET /api/courses encontra ofertas ao buscar pela sigla UFMA', async contex
   assert.equal(body.courses[0]?.universityAcronym, 'UFMA')
   assert.equal(body.courses[0]?.university, 'Universidade Federal do Maranhão')
 })
+
+test('busca por texto respeita o filtro de estado', async context => {
+  context.mock.method(supabase, 'getCourseCatalog', async () => ({
+    data: [UFRN_COURSE, UFMA_COURSE],
+    error: null,
+  }))
+
+  const result = await supabase.searchCourseCatalog('medicina', 20, 0, 'MA')
+
+  assert.equal(result.error, null)
+  assert.equal(result.count, 1)
+  assert.deepEqual(result.data?.map(course => course.state), ['MA'])
+})
