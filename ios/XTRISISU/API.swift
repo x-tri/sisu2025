@@ -5,6 +5,12 @@ import Foundation
 enum API {
     static let base = URL(string: "https://xtrisisu.com/api")!
 
+    static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
+
     static func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         var components = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
@@ -14,8 +20,6 @@ enum API {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(T.self, from: data)
     }
 
@@ -25,8 +29,7 @@ enum API {
         if text.count >= 2 { query.append(URLQueryItem(name: "q", value: text)) }
         if !state.isEmpty { query.append(URLQueryItem(name: "state", value: state)) }
         let response: SearchResponse = try await get("courses", query: query)
-        // A server older than the q+state fix ignores the state on text searches.
-        return state.isEmpty ? response.courses : response.courses.filter { $0.state == state }
+        return response.courses
     }
 
     static func states() async throws -> [String] {
@@ -35,6 +38,20 @@ enum API {
 
     static func course(code: Int) async throws -> CourseDetail {
         try await get("courses/\(code)")
+    }
+
+    /// The two rules that decide a green or orange badge, checked against real payload shapes.
+    static func selfCheck() {
+        let json = """
+        {"year": 2026, "modalities": [
+          {"modality_code": 816, "modality_name": "AC_PCD - Candidatos com deficiência (Ampla concorrência)", "cut_score": 488.1},
+          {"modality_code": 41, "modality_name": "Ampla concorrência", "cut_score": 567.14},
+          {"modality_code": 682, "modality_name": "Escola pública", "cut_score": 0}
+        ]}
+        """
+        let year = try! decoder.decode(YearScores.self, from: Data(json.utf8))
+        assert(year.ampla?.cut == 567.14)        // a quota named "ampla" is not ampla concorrência
+        assert(year.modalities[2].cut == nil)    // a zero cut score means "no data"
     }
 }
 
@@ -55,7 +72,6 @@ struct CourseSummary: Decodable, Identifiable {
     let degree: String?
     let schedule: String?
     let universityAcronym: String?
-    let weightSummary: String?
     let weights: SearchWeights?
     let reference: Reference?
 }
@@ -69,21 +85,18 @@ struct SearchWeights: Decodable {
 
 struct Reference: Decodable {
     let edition: Int
-    let modalityOfficialName: String
     let cutoff: Double?
-    let referenceType: String
 }
 
 // MARK: - /api/courses/[code]
 
 struct CourseDetail: Decodable {
     let course: CourseInfo
-    let weights: WeightSet?
+    let weightsHistory: [WeightSet]?
     let cutScores: [YearScores]
 }
 
 struct CourseInfo: Decodable {
-    let code: Int
     let name: String
     let university: String?
     let campus: String?
@@ -111,15 +124,21 @@ struct YearScores: Decodable, Identifiable {
     let year: Int
     let modalities: [Modality]
     var id: Int { year }
+
+    /// 41 is the SISU id of ampla concorrência; quota names can also contain "ampla".
+    var ampla: Modality? { modalities.first { $0.modalityCode == 41 } }
 }
 
 struct Modality: Decodable, Identifiable {
+    let modalityCode: Int?
     let modalityName: String
     let cutScore: Double?
     let vacancies: Int?
     let partialScores: [PartialScore]?
     var id: String { modalityName }
-    var isAmpla: Bool { modalityName.localizedCaseInsensitiveContains("ampla") }
+
+    /// The stored cut score, or nil when it is zero: the database uses 0 for "no data".
+    var cut: Double? { cutScore.flatMap { $0 > 0 ? $0 : nil } }
 }
 
 struct PartialScore: Decodable, Identifiable {

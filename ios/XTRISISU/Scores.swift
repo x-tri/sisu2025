@@ -18,6 +18,10 @@ final class Scores {
 
     var hasScores: Bool { values.contains { $0 > 0 } }
 
+    /// All five filled. Like the site, nothing is compared until then, so a half-typed
+    /// set of scores is never averaged with zeros.
+    var complete: Bool { values.allSatisfy { $0 > 0 } }
+
     static func isValid(_ score: Double) -> Bool { score.isFinite && score >= 0 && score <= 1000 }
 
     /// Mirrors calculateWeightedScore in web/lib/score-core.ts: no average unless every
@@ -32,7 +36,7 @@ final class Scores {
     }
 
     func average(_ weights: [Double?]) -> Double? {
-        hasScores ? Self.weightedAverage(values, weights: weights) : nil
+        complete ? Self.weightedAverage(values, weights: weights) : nil
     }
 
     static func selfCheck() {

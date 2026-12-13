@@ -16,9 +16,9 @@ struct CourseDetailView: View {
                 content(detail)
             } else if failed {
                 ContentUnavailableView {
-                    Label("Sem conexão", systemImage: "wifi.exclamationmark")
+                    Label("Não foi possível carregar", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text("Não foi possível carregar os dados da oferta.")
+                    Text("Confira sua conexão e tente de novo.")
                 } actions: {
                     Button("Tentar de novo") { Task { await load() } }
                 }
@@ -28,7 +28,8 @@ struct CourseDetailView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        // Runs again on every return from another tab; reloading would reset the chosen year.
+        .task { if detail == nil { await load() } }
     }
 
     private func load() async {
@@ -46,8 +47,10 @@ struct CourseDetailView: View {
     private func content(_ detail: CourseDetail) -> some View {
         let course = detail.course
         let selected = detail.cutScores.first { $0.year == year }
-        let ampla = selected?.modalities.first(where: \.isAmpla)
-        let average = scores.average(detail.weights?.pesos.ordered ?? [])
+        let ampla = selected?.ampla
+        // Weights change between editions, so a cut score is only compared with its own year's.
+        let weights = detail.weightsHistory?.first { $0.year == year }
+        let average = scores.average(weights?.pesos.ordered ?? [])
 
         List {
             Section {
@@ -65,34 +68,35 @@ struct CourseDetailView: View {
                 if let average {
                     LabeledContent("Média ponderada", value: average.score)
                         .font(.headline.monospacedDigit())
-                    if let cutoff = ampla?.cutScore {
+                    if let cutoff = ampla?.cut {
                         LabeledContent("Comparado ao corte da ampla \(String(year ?? 0))") {
                             DifferenceBadge(difference: average - cutoff)
                         }
                     }
-                    let issues = minimumIssues(detail.weights?.minimos, average: average)
+                    let issues = minimumIssues(weights?.minimos, average: average)
                     if !issues.isEmpty {
                         Label("Abaixo da nota mínima em: \(issues.joined(separator: ", "))",
                               systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
-                } else if !scores.hasScores {
-                    Text("Preencha suas notas na aba Minhas notas para ver sua média neste curso.")
+                } else if !scores.complete {
+                    Text("Preencha as cinco notas na aba Minhas notas para ver sua média neste curso.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Os pesos deste curso não estão disponíveis, então não dá para calcular a média ponderada.")
+                    Text("Os pesos desta edição não estão disponíveis, então não dá para calcular a média ponderada.")
                         .foregroundStyle(.secondary)
                 }
             }
 
-            if let weights = detail.weights {
+            if let weights {
                 Section("Pesos e mínimos \(String(weights.year))") {
                     ForEach(Scores.subjects.indices, id: \.self) { index in
-                        let minimum = weights.minimos?.ordered[index].flatMap { $0 > 0 ? " · mín. \($0.formatted())" : nil }
+                        // Some courses store 0,01 as a placeholder for "no minimum".
+                        let minimum = weights.minimos?.ordered[index].flatMap { $0 >= 1 ? " · mín. \($0.formatted())" : nil }
                         LabeledContent(Scores.subjects[index],
                                        value: "peso \(weights.pesos.ordered[index].map { $0.formatted() } ?? "–")\(minimum ?? "")")
                     }
-                    if let enem = weights.minimos?.enem, enem > 0 {
+                    if let enem = weights.minimos?.enem, enem >= 1 {
                         LabeledContent("Média mínima", value: enem.formatted())
                     }
                 }
@@ -108,10 +112,10 @@ struct CourseDetailView: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(modality.modalityName).font(.subheadline)
                                 Spacer()
-                                Text(modality.cutScore?.score ?? "–").font(.headline.monospacedDigit())
+                                Text(modality.cut?.score ?? "–").font(.headline.monospacedDigit())
                             }
                             if let vacancies = modality.vacancies {
-                                Text("\(vacancies) vagas").font(.caption).foregroundStyle(.secondary)
+                                Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -122,7 +126,7 @@ struct CourseDetailView: View {
                 }
             }
 
-            if let partials = ampla?.partialScores, partials.count > 1 {
+            if let partials = ampla?.partialScores?.filter({ $0.score > 0 }), partials.count > 1 {
                 Section("Parciais da ampla concorrência") {
                     Chart(partials) {
                         LineMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))

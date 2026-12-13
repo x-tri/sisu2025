@@ -7,7 +7,7 @@ struct SearchView: View {
     @State private var states: [String] = []
     @State private var courses: [CourseSummary] = []
     @State private var failed = false
-    @State private var loading = false
+    @State private var loading = true
 
     var body: some View {
         NavigationStack {
@@ -24,9 +24,9 @@ struct SearchView: View {
                     ProgressView()
                 } else if failed {
                     ContentUnavailableView {
-                        Label("Sem conexão", systemImage: "wifi.exclamationmark")
+                        Label("Não foi possível carregar", systemImage: "exclamationmark.triangle")
                     } description: {
-                        Text("Não foi possível buscar as ofertas.")
+                        Text("Confira sua conexão e tente de novo.")
                     } actions: {
                         Button("Tentar de novo") { Task { await load() } }
                     }
@@ -34,7 +34,7 @@ struct SearchView: View {
                     ContentUnavailableView.search(text: text)
                 }
             }
-            .navigationTitle(state.isEmpty ? "SISU 2026" : "SISU 2026 · \(state)")
+            .navigationTitle(state.isEmpty ? "XTRI SISU" : "XTRI SISU · \(state)")
             .searchable(text: $text, prompt: "Curso, universidade ou cidade")
             .toolbar {
                 Menu {
@@ -47,9 +47,9 @@ struct SearchView: View {
                         .labelStyle(.titleAndIcon)
                 }
                 .accessibilityLabel(state.isEmpty ? "Filtrar por estado" : "Estado: \(state)")
-                .task { if states.isEmpty { states = (try? await API.states()) ?? [] } }
             }
             .task(id: "\(state)|\(text)") {
+                loading = true
                 try? await Task.sleep(for: .milliseconds(350))  // debounce typing
                 guard !Task.isCancelled else { return }
                 await load()
@@ -60,15 +60,19 @@ struct SearchView: View {
 
     private func load() async {
         loading = true
-        defer { loading = false }
         do {
             courses = try await API.search(text, state: state)
             failed = false
         } catch is CancellationError {
+            return  // a newer search is on its way, so `loading` stays on
         } catch let error as URLError where error.code == .cancelled {
+            return
         } catch {
+            courses = []  // old rows would sit under the error and no longer match the filter
             failed = true
         }
+        loading = false
+        if states.isEmpty { states = (try? await API.states()) ?? [] }
     }
 }
 

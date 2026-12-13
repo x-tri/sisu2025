@@ -7,6 +7,7 @@ struct XTRISISUApp: App {
     init() {
         #if DEBUG
         Scores.selfCheck()
+        API.selfCheck()
         #endif
     }
 
@@ -46,12 +47,14 @@ struct ScoresView: View {
                 } header: {
                     Text("Notas do ENEM")
                 } footer: {
-                    Text("Valores de 0 a 1000. As notas ficam salvas só neste aparelho.")
+                    Text("Valores de 0 a 1000. Preencha as cinco para comparar com as notas de corte. As notas ficam salvas só neste aparelho.")
                 }
 
                 if scores.hasScores {
                     Section {
-                        LabeledContent("Média simples", value: (scores.values.reduce(0, +) / 5).score)
+                        if scores.complete {
+                            LabeledContent("Média simples", value: (scores.values.reduce(0, +) / 5).score)
+                        }
                         Button("Apagar notas", role: .destructive) {
                             scores.values = Array(repeating: 0, count: 5)
                         }

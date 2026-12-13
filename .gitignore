@@ -20,6 +20,9 @@ env/
 *.swo
 *~
 
+# Xcode per-user state
+xcuserdata/
+
 # OS
 .DS_Store
 Thumbs.db
