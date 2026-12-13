@@ -1,6 +1,5 @@
-1. SCREEN RECORDING
-Demo video URL: (to be added: a recording made on a physical iPhone)
-The recording shows:
+1. WHAT THE REVIEWER WILL SEE
+The whole app is four steps:
 - App launch and the home screen with the SISU statistics
 - Typing the five ENEM scores
 - Choosing a state and a course
@@ -14,7 +13,7 @@ Value it provides: the student types the five scores once and sees, course by co
 3. ACCESS INSTRUCTIONS AND TEST CREDENTIALS
 No account or login exists. Every feature is open from the first launch.
 Steps to reach the core features:
-1. On the home screen tap "Simular minha nota".
+1. On the home screen tap "Simular com minhas notas".
 2. Type five scores from 0 to 1000, for example 900, 780, 760, 790 and 900, then tap "Continuar".
 3. Choose a state, for example "MG" (Minas Gerais), then tap "Continuar".
 4. Tap any course in the list to open its result.
