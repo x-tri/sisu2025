@@ -8,8 +8,8 @@ import policy from './page.module.css'
 const PATH = '/politica-de-privacidade'
 const CRUMBS: Crumb[] = [{ name: 'Simulador SISU', href: '/' }, { name: 'Política de Privacidade' }]
 const DESCRIPTION =
-  'Como o XTRI SISU trata dados pessoais: notas do ENEM no seu navegador, métricas anônimas sem cookies e avisos por WhatsApp ou e-mail apenas com o seu consentimento. Política em conformidade com a LGPD.'
-const UPDATED_AT = '5 de dezembro de 2026'
+  'Como o XTRI SISU e o aplicativo Passei no SISU tratam dados pessoais: notas do ENEM no seu aparelho, métricas anônimas sem cookies e avisos por WhatsApp ou e-mail apenas com o seu consentimento. Política em conformidade com a LGPD.'
+const UPDATED_AT = '13 de dezembro de 2026'
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade e Cookies',
@@ -33,8 +33,9 @@ export default function PrivacyPage(): JSX.Element {
       <section className={styles.hero}>
         <h1>Política de Privacidade e Cookies</h1>
         <p className={styles.heroMeta}>
-          Este site é mantido pela XTRI, CNPJ 42.535.768/0001-00, com sede em Natal/RN, controladora dos dados
-          pessoais tratados aqui. Política em conformidade com a Lei nº 13.709/2018 (LGPD).
+          Este site e o aplicativo Passei no SISU são mantidos pela XTRI, CNPJ 42.535.768/0001-00, com sede em
+          Natal/RN, controladora dos dados pessoais tratados aqui. Política em conformidade com a Lei nº
+          13.709/2018 (LGPD).
         </p>
         <p className={policy.updated}>Última atualização: {UPDATED_AT}</p>
       </section>
@@ -61,8 +62,9 @@ export default function PrivacyPage(): JSX.Element {
         <section className={policy.section} aria-labelledby="quem-somos">
           <h2 id="quem-somos">1. Quem somos</h2>
           <p>
-            O site xtrisisu.com é mantido pela <strong>XTRI</strong> (CNPJ 42.535.768/0001-00), com sede em
-            Natal/RN, que atua como controladora dos dados pessoais tratados neste site.
+            O site xtrisisu.com e o aplicativo <strong>Passei no SISU</strong> para iPhone são mantidos pela{' '}
+            <strong>XTRI</strong> (CNPJ 42.535.768/0001-00), com sede em Natal/RN, que atua como controladora dos
+            dados pessoais tratados no site e no aplicativo.
           </p>
           <p>
             Encarregado pelo Tratamento de Dados Pessoais (DPO), nos termos do art. 41 da LGPD: contato para
@@ -126,6 +128,33 @@ export default function PrivacyPage(): JSX.Element {
             mesmo e-mail. Depois do cancelamento, guardamos só o contato e a data do cancelamento, para não
             voltar a enviar avisos, até 31/12/2027.
           </p>
+
+          <h3 id="aplicativo">2.7 Aplicativo Passei no SISU (iPhone)</h3>
+          <p>
+            O aplicativo segue as mesmas regras do site e trata menos dados: não tem cadastro, login, anúncios,
+            rastreamento entre apps nem programas de terceiros, e não pede nome, WhatsApp ou e-mail.
+          </p>
+          <ul className={policy.list}>
+            <li>
+              <strong>Notas e estado:</strong> as cinco notas e o estado escolhido ficam guardados{' '}
+              <strong>apenas no seu aparelho</strong>, para você não digitar de novo. Não são enviados aos nossos
+              servidores. Para apagar, exclua o aplicativo.
+            </li>
+            <li>
+              <strong>Consultas ao catálogo:</strong> ao buscar cursos, o aplicativo envia à nossa API só o texto
+              da busca, o estado e o curso aberto, como descrito na seção 2.2.
+            </li>
+            <li>
+              <strong>Contagem de simulações:</strong> quando você abre o resultado de um curso, o aplicativo
+              envia o código desse curso e um código aleatório, criado de novo a cada abertura do aplicativo,
+              que não identifica você nem o seu aparelho. Suas notas e o resultado não são enviados. Essa contagem alimenta o ranking de cursos
+              mais simulados e segue a seção 2.5.
+            </li>
+            <li>
+              <strong>Registros de acesso:</strong> as requisições do aplicativo geram os mesmos registros
+              técnicos da seção 2.3.
+            </li>
+          </ul>
         </section>
 
         <section className={policy.section} aria-labelledby="bases">
@@ -215,6 +244,7 @@ export default function PrivacyPage(): JSX.Element {
           <h2 id="retencao">6. Prazo de retenção</h2>
           <ul className={policy.list}>
             <li>Notas no navegador: até 30 dias após a gravação, ou até você apagá-las.</li>
+            <li>Notas e estado no aplicativo: até você excluir o aplicativo do aparelho.</li>
             <li>Registros de acesso: pelo prazo necessário à segurança e às obrigações legais aplicáveis.</li>
             <li>Contatos para avisos: até 31/12/2027, ou até você cancelar.</li>
             <li>Eventos de medição: sem dados pessoais, mantidos para análise de funil.</li>
@@ -240,7 +270,7 @@ export default function PrivacyPage(): JSX.Element {
           <h2 id="criancas">8. Crianças e adolescentes</h2>
           <p>
             O simulador é destinado a estudantes do ensino médio e a profissionais de educação. Como o cálculo é
-            feito no navegador e não há cadastro, não coletamos intencionalmente dados pessoais de crianças ou
+            feito no seu aparelho e não há cadastro, não coletamos intencionalmente dados pessoais de crianças ou
             adolescentes. Pais ou responsáveis podem exercer os direitos previstos nesta política pelo contato
             acima.
           </p>

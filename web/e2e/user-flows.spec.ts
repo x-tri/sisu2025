@@ -380,6 +380,7 @@ test('publica a política de privacidade e a vincula no rodapé', async ({ page 
   await expect(page.getByText('Este site não utiliza cookies.')).toBeVisible();
   await expect(page.getByText('42.535.768/0001-00').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: '2.5 Medição de uso sem cookies' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2.7 Aplicativo Passei no SISU (iPhone)' })).toBeVisible();
   await expect(page.getByText('Contatos para avisos: até 31/12/2027, ou até você cancelar.')).toBeVisible();
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
