@@ -130,7 +130,8 @@ export function searchCourseCatalog(
   courses: CourseSearchItem[],
   rawQuery: string,
   limit: number,
-  offset: number
+  offset: number,
+  state?: string
 ): CourseCatalogSearchResult {
   const query = normalizeCourseSearch(rawQuery)
   if (!query) return { courses: [], total: 0 }
@@ -141,6 +142,8 @@ export function searchCourseCatalog(
   const queryTokens = tokenize(query)
 
   const matches = indexCatalog(courses).filter(indexed => {
+    // Filtered here, not before indexing, so the index cached per catalog is reused.
+    if (state && indexed.course.state !== state) return false
     if (exactInstitutions.length > 0) return exactInstitutions.includes(indexed.university)
     if (exactState) return indexed.course.state?.toLocaleUpperCase('pt-BR') === exactState
     return queryTokens.every(token => tokenMatchesCourse(token, indexed))

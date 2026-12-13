@@ -156,8 +156,7 @@ class SupabaseServer {
     const catalog = await this.getCourseCatalog()
     if (catalog.error || !catalog.data) return catalog
 
-    const courses = state ? catalog.data.filter(course => course.state === state) : catalog.data
-    const result = searchCatalog(courses, query, limit, offset)
+    const result = searchCatalog(catalog.data, query, limit, offset, state)
     return { data: result.courses, error: null, count: result.total }
   }
 
