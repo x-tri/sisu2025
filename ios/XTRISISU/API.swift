@@ -40,6 +40,10 @@ enum API {
         try await get("courses/\(code)")
     }
 
+    static func stats() async throws -> DashboardStats {
+        try await get("stats")
+    }
+
     /// The two rules that decide a green or orange badge, checked against real payload shapes.
     static func selfCheck() {
         let json = """
@@ -88,6 +92,49 @@ struct Reference: Decodable {
     let edition: Int
     let cutoff: Double?
     let minimums: SubjectValues?
+}
+
+// MARK: - /api/stats
+
+/// The home dashboard's rankings, all in ampla concorrência.
+struct DashboardStats: Decodable {
+    struct Totals: Decodable {
+        let courses, institutions, states, applications: Int
+    }
+
+    /// Every offer with the same course name, summed.
+    struct Course: Decodable, Identifiable {
+        let name: String
+        let applicants: Int
+        let offers: Int
+        var id: String { name }
+    }
+
+    struct Offer: Decodable, Identifiable {
+        let code: Int
+        let name: String
+        let universityAcronym: String?
+        let state: String?
+        let vacancies: Int?
+        let applicants: Int?
+        let cutoff: Double?
+        var id: Int { code }
+    }
+
+    struct Courses: Decodable {
+        let edition: Int?
+        let courses: [Course]
+    }
+
+    struct Offers: Decodable {
+        let edition: Int?
+        let offers: [Offer]
+    }
+
+    let totals: Totals
+    let mostChosen: Courses
+    let mostDisputed: Offers
+    let highestCutoffs: Offers
 }
 
 // MARK: - /api/courses/[code]

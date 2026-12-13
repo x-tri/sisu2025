@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The simulator is three questions and an answer: scores, state, course, result.
+/// From the home dashboard, the simulator is three questions and an answer: scores, state, course, result.
 enum Step: Hashable {
-    case state, course
+    case scores, state, course
     case result(code: Int)
 }
 
@@ -20,9 +20,10 @@ struct XTRISISUApp: App {
     var body: some Scene {
         WindowGroup {
             NavigationStack {
-                ScoresStep()
+                HomeView()
                     .navigationDestination(for: Step.self) { step in
                         switch step {
+                        case .scores: ScoresStep()
                         case .state: StateStep()
                         case .course: CourseStep()
                         case .result(let code): ResultView(code: code)
