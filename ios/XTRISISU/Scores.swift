@@ -16,8 +16,6 @@ final class Scores {
         values = stored.count == 5 && stored.allSatisfy(Self.isValid) ? stored : Array(repeating: 0, count: 5)
     }
 
-    var hasScores: Bool { values.contains { $0 > 0 } }
-
     /// All five filled. Like the site, nothing is compared until then, so a half-typed
     /// set of scores is never averaged with zeros.
     var complete: Bool { values.allSatisfy { $0 > 0 } }
@@ -39,12 +37,43 @@ final class Scores {
         complete ? Self.weightedAverage(values, weights: weights) : nil
     }
 
+    /// Subjects (and "média") where the student is under the course's minimum.
+    func belowMinimum(_ minimums: SubjectValues?, average: Double) -> [String] {
+        guard let minimums else { return [] }
+        var issues = Self.subjects.indices.compactMap { index -> String? in
+            guard let minimum = minimums.ordered[index], values[index] < minimum else { return nil }
+            return Self.subjects[index]
+        }
+        if let enem = minimums.enem, average < enem { issues.append("média") }
+        return issues
+    }
+
     static func selfCheck() {
         assert(weightedAverage([800, 700, 600, 500, 900], weights: [1, 1, 1, 1, 1]) == 700)
         assert(weightedAverage([1000, 0, 0, 0, 0], weights: [2, 0, 0, 0, 2]) == 500)
         assert(weightedAverage([700, 700, 700, 700, 700], weights: [1, nil, 1, 1, 1]) == nil)
         assert(weightedAverage([700, 700, 700, 700, 700], weights: [0, 0, 0, 0, 0]) == nil)
         assert(weightedAverage([1200, 700, 700, 700, 700], weights: [1, 1, 1, 1, 1]) == nil)
+
+        assert(Verdict.of(average: 700, cutoff: 650, belowMinimum: []) == .above(50))
+        assert(Verdict.of(average: 650, cutoff: 650, belowMinimum: []) == .above(0))
+        assert(Verdict.of(average: 600, cutoff: 650, belowMinimum: []) == .below(50))
+        assert(Verdict.of(average: 700, cutoff: 650, belowMinimum: ["Redação"]) == .belowMinimum(["Redação"]))
+        assert(Verdict.of(average: 700, cutoff: nil, belowMinimum: []) == .noCutoff)
+        assert(Verdict.of(average: nil, cutoff: 650, belowMinimum: []) == .noAverage)
+    }
+}
+
+/// Where the student stands against one cut score.
+enum Verdict: Equatable {
+    case above(Double), below(Double), belowMinimum([String]), noCutoff, noAverage
+
+    /// A score under one of the course's minimums is out, however high the average is.
+    static func of(average: Double?, cutoff: Double?, belowMinimum: [String]) -> Verdict {
+        guard let average else { return .noAverage }
+        if !belowMinimum.isEmpty { return .belowMinimum(belowMinimum) }
+        guard let cutoff else { return .noCutoff }
+        return average >= cutoff ? .above(average - cutoff) : .below(cutoff - average)
     }
 }
 

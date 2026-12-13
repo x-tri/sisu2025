@@ -86,6 +86,7 @@ struct SearchWeights: Decodable {
 struct Reference: Decodable {
     let edition: Int
     let cutoff: Double?
+    let minimums: SubjectValues?
 }
 
 // MARK: - /api/courses/[code]
