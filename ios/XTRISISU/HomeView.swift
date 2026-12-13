@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var grown = false
     @State private var list = OfficialList.chosen
     @State private var expanded = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
@@ -22,7 +23,10 @@ struct HomeView: View {
 
                 SectionHeader(title: "SISU em números", caption: "Dados oficiais da ampla concorrência")
                     .padding(.top, Space.s)
-                HStack(spacing: Space.s) {
+                // Side by side, or one per line at the accessibility text sizes.
+                let tiles = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: Space.s)) : AnyLayout(HStackLayout(spacing: Space.s))
+                tiles {
                     tile(stats?.totals.applications, compact: true,
                          stats?.mostChosen.edition.map { "inscrições em \($0)" } ?? "inscrições")
                     tile(stats?.totals.courses, "cursos")
@@ -33,7 +37,7 @@ struct HomeView: View {
                     official(stats)
                     Text("Inscrições e notas de corte da ampla concorrência. Fonte: sisu.mec.gov.br, via XTRI. Valores ainda não verificados com o MEC.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.inkSoft)
                 } else if failed {
                     LoadFailed(text: "Ih, não consegui carregar os números agora. Dá para simular mesmo assim!") {
                         Task { await load() }
@@ -75,7 +79,7 @@ struct HomeView: View {
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
                 .contentTransition(.numericText())
-            Text(label).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(label).font(.caption).foregroundStyle(Theme.inkSoft).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .card(padding: Space.m)
@@ -89,7 +93,7 @@ struct HomeView: View {
         let shown = expanded ? rows : Array(rows.prefix(5))
         VStack(alignment: .leading, spacing: Space.l) {
             ChipPicker(label: "Ranking", options: OfficialList.allCases.map { ($0, $0.title) }, selection: $list)
-            Text(list.caption(stats)).font(.subheadline).foregroundStyle(.secondary)
+            Text(list.caption(stats)).font(.subheadline).foregroundStyle(Theme.inkSoft)
             ForEach(shown) { row in
                 if let code = row.code, scores.complete {
                     // An offer opens its simulation only when there are scores to compare.
@@ -180,6 +184,7 @@ private enum OfficialList: CaseIterable {
 private struct Hero: View {
     let trending: DashboardStats.Trending?
     let grown: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -196,10 +201,25 @@ private struct Hero: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
+                    // The names do not fit under the steps at the accessibility text sizes: they go in a list.
+                    let listed = typeSize.isAccessibilitySize
                     HStack(alignment: .bottom, spacing: Space.s) {
-                        PodiumColumn(rank: 2, course: trending.courses[1], height: 72, grown: grown)
-                        PodiumColumn(rank: 1, course: trending.courses[0], height: 104, grown: grown)
-                        PodiumColumn(rank: 3, course: trending.courses[2], height: 48, grown: grown)
+                        PodiumColumn(rank: 2, course: trending.courses[1], height: 72, grown: grown, labeled: !listed)
+                        PodiumColumn(rank: 1, course: trending.courses[0], height: 104, grown: grown, labeled: !listed)
+                        PodiumColumn(rank: 3, course: trending.courses[2], height: 48, grown: grown, labeled: !listed)
+                    }
+                    if listed {
+                        VStack(alignment: .leading, spacing: Space.s) {
+                            ForEach(Array(trending.courses.prefix(3).enumerated()), id: \.element.id) { index, course in
+                                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                                    Text("\(index + 1)º").fontWeight(.heavy)
+                                    Text(course.name).frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(course.share.percent).fontWeight(.heavy).monospacedDigit()
+                                }
+                                .font(.headline)
+                            }
+                        }
+                        .accessibilityHidden(true)  // each step already says its course and share
                     }
                     Text("\(trending.students.grouped) alunos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte deles que simulou cada curso.")
                         .font(.caption)
@@ -252,6 +272,7 @@ private struct PodiumColumn: View {
     let course: DashboardStats.Trending.Course
     let height: CGFloat
     let grown: Bool
+    var labeled = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -265,12 +286,14 @@ private struct PodiumColumn: View {
                         .foregroundStyle(rank == 1 ? Theme.ink : .white)
                         .opacity(grown ? 1 : 0)
                 }
-            Text(course.share.percent).font(.title3.weight(.heavy).monospacedDigit()).padding(.top, Space.s)
-            Text(course.name)
-                .font(.caption.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .lineLimit(2, reservesSpace: true)
-                .minimumScaleFactor(0.8)
+            if labeled {
+                Text(course.share.percent).font(.title3.weight(.heavy).monospacedDigit()).padding(.top, Space.s)
+                Text(course.name)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: true)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -291,7 +314,9 @@ private struct PassRate: View {
                 Circle().trim(from: 0, to: grown ? min(max(rate, 0), 1) : 0)
                     .stroke(Theme.green, style: StrokeStyle(lineWidth: 12, lineCap: .round))  // green: it is the part that passes
                     .rotationEffect(.degrees(-90))
+                // The ring does not grow, so its figure stops growing where it would no longer fit.
                 Text(rate.percent).font(.title3.weight(.heavy).monospacedDigit())
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .frame(width: 84, height: 84)
             .padding(6)  // half the stroke, which is drawn outside the frame
@@ -299,7 +324,7 @@ private struct PassRate: View {
                 Text("das simulações passariam").font(.headline)
                 Text("É a parte das simulações do site que ficou acima da nota de corte nos últimos \(days) dias.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkSoft)
             }
         }
         .card()
@@ -319,8 +344,9 @@ private struct AlsoTrending: View {
                 HStack(spacing: Space.m) {
                     Text("\(index + 4)")
                         .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24)
+                        .foregroundStyle(Theme.inkSoft)
+                        .fixedSize()
+                        .frame(minWidth: 24)
                     Text(course.name).font(.subheadline.weight(.medium))
                     Spacer(minLength: Space.s)
                     Text(course.share.percent).font(.subheadline.weight(.heavy).monospacedDigit())
@@ -339,18 +365,20 @@ private struct RankRow: View {
     /// Shows that tapping the row opens the offer's simulation.
     let opens: Bool
     let grown: Bool
+    /// The medal grows with the text so that "10" still fits in it.
+    @ScaledMetric(relativeTo: .subheadline) private var medal: CGFloat = 28
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.m) {
                 Text("\(row.rank)")
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(row.rank <= 3 ? Theme.ink : .secondary)
-                    .frame(width: 28, height: 28)
+                    .foregroundStyle(row.rank <= 3 ? Theme.ink : Theme.inkSoft)
+                    .frame(width: medal, height: medal)
                     .background(row.rank <= 3 ? Theme.medals[row.rank - 1] : Theme.track, in: .circle)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                    if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(.secondary) }
+                    if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(Theme.inkSoft) }
                 }
                 Spacer(minLength: Space.s)
                 Text(row.value).font(.headline.weight(.heavy).monospacedDigit())

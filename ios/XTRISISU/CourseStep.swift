@@ -13,7 +13,7 @@ struct CourseStep: View {
             VStack(alignment: .leading, spacing: Space.m) {
                 MascotSays(says, mood: failed || (courses.isEmpty && !loading) ? .thinking : .ok)
                 HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.inkSoft).accessibilityHidden(true)
                     TextField("Curso, universidade ou cidade", text: $text)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
@@ -80,28 +80,31 @@ struct CourseStep: View {
 struct CourseRow: View {
     let course: CourseSummary
     let verdict: Verdict
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: Space.m) {
+        // At the accessibility text sizes the cut score goes under the course instead of beside it.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
+        layout {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(course.name).font(.headline).multilineTextAlignment(.leading)
                 Text([course.universityAcronym ?? course.university, course.city, course.campus]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkSoft)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(2)
+                    .lineLimit(stacked ? nil : 3)
                 // The shift comes first: it is what tells two offers of the same course apart.
-                HStack(spacing: Space.xs) {
-                    ForEach([course.schedule, course.degree].compactMap { $0 }, id: \.self) { Tag($0) }
-                }
-                .padding(.top, 2)
+                Tags([course.schedule, course.degree]).padding(.top, 2)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let reference = course.reference, let cutoff = reference.cutoff {
-                VStack(alignment: .trailing, spacing: Space.xs) {
+                VStack(alignment: stacked ? .leading : .trailing, spacing: Space.xs) {
                     Text(cutoff.score).font(.headline.monospacedDigit())
-                    Text("corte \(String(reference.edition))").font(.caption2).foregroundStyle(.secondary)
+                    Text("corte \(String(reference.edition))").font(.caption2).foregroundStyle(Theme.inkSoft)
                     switch verdict {
                     case .above(let points): DifferenceBadge(difference: points)
                     case .below(let points): DifferenceBadge(difference: -points)

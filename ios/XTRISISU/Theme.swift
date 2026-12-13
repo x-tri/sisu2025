@@ -9,6 +9,8 @@ enum Theme {
     static let background = Color(red: 0.984, green: 0.965, blue: 0.945)  // #fbf6f1
     static let surface = Color.white
     static let ink = Color(red: 0.114, green: 0.114, blue: 0.122)         // #1d1d1f
+    /// Supporting text. The system's secondary gray falls short of 4.5:1 on these surfaces.
+    static let inkSoft = Color(red: 0.361, green: 0.329, blue: 0.302)     // #5c544d
     /// Bar tracks, chips at rest and disabled fills.
     static let track = Color(red: 0.937, green: 0.894, blue: 0.855)       // #efe4da
     static let line = Color(red: 0.878, green: 0.827, blue: 0.776)        // #e0d3c6
@@ -17,8 +19,8 @@ enum Theme {
     static let navy = Color(red: 0.027, green: 0.102, blue: 0.322)        // #071a52
     static let navySoft = Color(red: 0.086, green: 0.208, blue: 0.541)
 
-    // The accent marks what to press and what is picked. `accent` carries large bold white
-    // text (3:1); its edge carries small text on the soft tone (4.5:1).
+    // The accent marks what to press and what is picked. Text on `accent` is navy, as on the
+    // site (5:1; white reaches only 3.2:1). Its edge carries small text on the soft tone (4.5:1).
     static let accent = Color(red: 0.992, green: 0.329, blue: 0.188)      // #fd5430
     static let accentEdge = Color(red: 0.722, green: 0.208, blue: 0.094)  // #b83518
     static let accentSoft = Color(red: 0.992, green: 0.902, blue: 0.867)
@@ -74,7 +76,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: Radius.control)
         configuration.label
             .font(.headline.weight(.bold))
-            .foregroundStyle(enabled ? .white : .secondary)
+            .foregroundStyle(enabled ? Theme.navy : Theme.inkSoft)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(shape.fill(enabled ? Theme.accent : Theme.track))
             .offset(y: configuration.isPressed ? 4 : 0)
@@ -167,7 +169,7 @@ struct SectionHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.screenTitle)
-            if let caption { Text(caption).font(.subheadline).foregroundStyle(.secondary) }
+            if let caption { Text(caption).font(.subheadline).foregroundStyle(Theme.inkSoft) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -182,12 +184,28 @@ struct Tag: View {
     var body: some View {
         Text(text)
             .font(.caption.weight(.medium))
-            .lineLimit(1)
-            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)  // wraps instead of cutting a long tag
+            .foregroundStyle(Theme.inkSoft)
             .padding(.horizontal, Space.s)
             .padding(.vertical, 3)
-            .background(Theme.track, in: .capsule)
+            .background(Theme.track, in: .rect(cornerRadius: 10))
     }
+}
+
+/// A course's tags side by side, or one under the other when they do not fit whole.
+struct Tags: View {
+    let texts: [String]
+    init(_ texts: [String?]) { self.texts = texts.compactMap { $0 } }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.xs) { tags }
+            VStack(alignment: .leading, spacing: Space.xs) { tags }
+        }
+    }
+
+    private var tags: some View { ForEach(texts, id: \.self) { Tag($0) } }
 }
 
 /// A row of chips where one is chosen; it scrolls sideways when they do not fit.

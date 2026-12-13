@@ -52,7 +52,7 @@ struct ScoresStep: View {
                     : "Oi! Me conta: quais foram suas notas no ENEM?")
                 Text("Digite as cinco notas, de 0 a 1000. Elas ficam salvas só neste aparelho.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkSoft)
                 ForEach(Scores.subjects.indices, id: \.self) { index in
                     HStack(spacing: Space.m) {
                         Image(systemName: Self.icons[index])
@@ -98,6 +98,7 @@ struct ScoresStep: View {
 struct StateStep: View {
     @AppStorage("state") private var state = ""
     @State private var states: [String] = []
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let names = [
         "AC": "Acre", "AL": "Alagoas", "AP": "Amapá", "AM": "Amazonas", "BA": "Bahia", "CE": "Ceará",
@@ -115,7 +116,9 @@ struct StateStep: View {
                     ? "Em qual estado você quer estudar?"
                     : "\(Self.names[state] ?? state), boa! Se for isso mesmo, é só continuar.")
                 if states.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl) }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s), count: 3), spacing: Space.s) {
+                // Two columns at the accessibility text sizes, where three cut the state names.
+                let columns = typeSize.isAccessibilitySize ? 2 : 3
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s), count: columns), spacing: Space.s) {
                     ForEach(states, id: \.self) { uf in
                         let name = Self.names[uf] ?? uf
                         Button { state = uf } label: {
@@ -123,7 +126,7 @@ struct StateStep: View {
                                 Text(uf).font(.title3.weight(.bold))
                                 Text(name)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.inkSoft)
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2, reservesSpace: true)
                             }

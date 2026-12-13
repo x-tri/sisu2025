@@ -65,11 +65,8 @@ struct ResultView: View {
                     Text([course.university, course.campus, course.city.map { "\($0)-\(course.state ?? "")" }]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: Space.xs) {
-                        ForEach([course.schedule, course.degree].compactMap { $0 }, id: \.self) { Tag($0) }
-                    }
-                    .padding(.top, 2)
+                        .foregroundStyle(Theme.inkSoft)
+                    Tags([course.schedule, course.degree]).padding(.top, 2)
                 }
 
                 VerdictCard(verdict: verdict, edition: edition,
@@ -89,13 +86,15 @@ struct ResultView: View {
                             LabeledContent(Scores.subjects[index]) {
                                 Text("\(scores.values[index].formatted()) × peso \(weights.pesos.ordered[index].map { $0.formatted() } ?? "–")\(minimum ?? "")")
                                     .monospacedDigit()
+                                    .foregroundStyle(Theme.inkSoft)  // the default gray of a value is too faint here
                             }
                             .padding(.vertical, Space.m)
                             if index < 4 { Divider() }
                         }
                         if let enem = weights.minimos?.enem, enem >= 1 {
                             Divider()
-                            LabeledContent("Média mínima", value: enem.formatted()).padding(.vertical, Space.m)
+                            LabeledContent("Média mínima") { Text(enem.formatted()).foregroundStyle(Theme.inkSoft) }
+                                .padding(.vertical, Space.m)
                         }
                     }
                     .padding(.horizontal, Space.l)
@@ -111,7 +110,7 @@ struct ResultView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(modality.modalityName).font(.subheadline)
                                     if let vacancies = modality.vacancies {
-                                        Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(.secondary)
+                                        Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(Theme.inkSoft)
                                     }
                                 }
                                 Spacer(minLength: 0)
@@ -145,7 +144,7 @@ struct ResultView: View {
 
                 Text("A nota de corte muda a cada edição: este resultado é uma simulação, não uma garantia de vaga. Fonte: sisu.mec.gov.br, via XTRI. Valores ainda não verificados com o MEC.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkSoft)
             }
             .padding(Space.l)
         }
