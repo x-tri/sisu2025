@@ -32,7 +32,7 @@ struct XTRISISUApp: App {
             }
             .environment(scores)
             .fontDesign(.rounded)
-            .tint(Theme.green)
+            .tint(Theme.accent)
             .preferredColorScheme(.light)
         }
     }
@@ -46,7 +46,7 @@ struct ScoresStep: View {
     var body: some View {
         @Bindable var scores = scores
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.m) {
                 MascotSays(scores.complete
                     ? "Anotado! Sua média simples é \((scores.values.reduce(0, +) / 5).score). Bora ver onde dá para passar?"
                     : "Oi! Me conta: quais foram suas notas no ENEM?")
@@ -54,11 +54,12 @@ struct ScoresStep: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 ForEach(Scores.subjects.indices, id: \.self) { index in
-                    HStack(spacing: 12) {
+                    HStack(spacing: Space.m) {
                         Image(systemName: Self.icons[index])
-                            .font(.title3)
-                            .foregroundStyle(Theme.blue)
-                            .frame(width: 32)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.navy)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.track, in: .circle)
                             .accessibilityHidden(true)
                         Text(Scores.subjects[index]).font(.headline)
                         // Zero shows as empty so the placeholder appears and typing needs no delete.
@@ -71,17 +72,21 @@ struct ScoresStep: View {
                         ), format: .number)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
-                        .font(.title3.weight(.heavy).monospacedDigit())
+                        .font(.figure)
                         .accessibilityLabel(Scores.subjects[index])
                         .focused($focus, equals: index)
                     }
-                    .padding()
-                    .chunky(selected: focus == index)
+                    .card(padding: Space.m)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Radius.card)
+                            .strokeBorder(Theme.accent, lineWidth: focus == index ? 2 : 0)
+                    }
                     .onTapGesture { focus = index }  // the whole card is the tap target
                 }
             }
-            .padding()
+            .padding(Space.l)
         }
+        .screen()
         .scrollDismissesKeyboard(.interactively)
         .bottomBar { NavigationLink("Continuar", value: Step.state).disabled(!scores.complete) }
         .step(1)
@@ -105,17 +110,17 @@ struct StateStep: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.m) {
                 MascotSays(state.isEmpty
                     ? "Em qual estado você quer estudar?"
                     : "\(Self.names[state] ?? state), boa! Se for isso mesmo, é só continuar.")
-                if states.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                if states.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s), count: 3), spacing: Space.s) {
                     ForEach(states, id: \.self) { uf in
                         let name = Self.names[uf] ?? uf
                         Button { state = uf } label: {
                             VStack(spacing: 2) {
-                                Text(uf).font(.title3.weight(.heavy))
+                                Text(uf).font(.title3.weight(.bold))
                                 Text(name)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -123,9 +128,9 @@ struct StateStep: View {
                                     .lineLimit(2, reservesSpace: true)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 4)
-                            .chunky(selected: state == uf)
+                            .padding(.vertical, Space.m)
+                            .padding(.horizontal, Space.xs)
+                            .choice(selected: state == uf)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(name)
@@ -133,8 +138,10 @@ struct StateStep: View {
                     }
                 }
             }
-            .padding()
+            .padding(Space.l)
         }
+        .screen()
+        .sensoryFeedback(.selection, trigger: state)
         // The server lists only states that have courses; offline, every state is offered.
         .task { if states.isEmpty { states = (try? await API.states()) ?? Self.names.keys.sorted() } }
         .bottomBar { NavigationLink("Continuar", value: Step.course).disabled(state.isEmpty) }

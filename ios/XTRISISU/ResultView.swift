@@ -15,17 +15,16 @@ struct ResultView: View {
             if let detail {
                 content(detail)
             } else if failed {
-                ContentUnavailableView {
-                    Label("Não foi possível carregar", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text("Confira sua conexão e tente de novo.")
-                } actions: {
-                    Button("Tentar de novo") { Task { await load() } }
+                LoadFailed(text: "Ih, não consegui carregar este curso. Confere a internet e tenta de novo?") {
+                    Task { await load() }
                 }
+                .padding(Space.l)
+                .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ProgressView()
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .screen()
         .navigationBarTitleDisplayMode(.inline)
         .task { if detail == nil { await load() } }
     }
@@ -36,6 +35,7 @@ struct ResultView: View {
             let loaded = try await API.course(code: code)
             detail = loaded
             editionID = loaded.cutScores.map(\.id).max()
+            API.countSimulation(course: code)
         } catch {
             failed = true
         }
@@ -59,40 +59,29 @@ struct ResultView: View {
         let verdict = Verdict.of(average: average, cutoff: ampla?.cut, belowMinimum: issues)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    StepTitle(course.name)
-                    if let university = course.university { Text(university) }
-                    Text([course.campus, course.city.map { "\($0)-\(course.state ?? "")" }, course.degree, course.schedule]
+            VStack(alignment: .leading, spacing: Space.l) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(course.name).font(.screenTitle).accessibilityAddTraits(.isHeader)
+                    Text([course.university, course.campus, course.city.map { "\($0)-\(course.state ?? "")" }]
                         .compactMap { $0 }.joined(separator: " · "))
-                        .font(.footnote)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    HStack(spacing: Space.xs) {
+                        ForEach([course.schedule, course.degree].compactMap { $0 }, id: \.self) { Tag($0) }
+                    }
+                    .padding(.top, 2)
                 }
 
-                VerdictBanner(verdict: verdict, edition: edition)
-
-                HStack(spacing: 12) {
-                    Stat(label: "Sua média", value: average?.score ?? "–")
-                    Stat(label: "Corte \(edition)", value: ampla?.cut?.score ?? "–")
-                }
+                VerdictCard(verdict: verdict, edition: edition,
+                            average: average?.score ?? "–", cutoff: ampla?.cut?.score ?? "–")
 
                 if editions.count > 1 {
-                    let picker = Picker("Edição do SISU", selection: $editionID) {
-                        ForEach(editions) { Text(label($0)).tag(Int?.some($0.id)) }
-                    }
-                    // Up to 13 editions do not fit side by side.
-                    if editions.count > 8 {
-                        LabeledContent("Edição do SISU") { picker.pickerStyle(.menu) }
-                            .padding(.horizontal)
-                            .padding(.vertical, 4)
-                            .chunky()
-                    } else {
-                        picker.pickerStyle(.segmented)
-                    }
+                    ChipPicker(label: "Edição do SISU", options: editions.map { (Int?.some($0.id), label($0)) },
+                               selection: $editionID)
                 }
 
                 if let weights {
-                    Text("Como calculamos sua média").font(.headline)
+                    Text("Como calculamos sua média").font(.headline).padding(.top, Space.s)
                     VStack(spacing: 0) {
                         ForEach(Scores.subjects.indices, id: \.self) { index in
                             // Some courses store 0,01 as a placeholder for "no minimum".
@@ -101,42 +90,46 @@ struct ResultView: View {
                                 Text("\(scores.values[index].formatted()) × peso \(weights.pesos.ordered[index].map { $0.formatted() } ?? "–")\(minimum ?? "")")
                                     .monospacedDigit()
                             }
-                            .padding(.vertical, 10)
+                            .padding(.vertical, Space.m)
                             if index < 4 { Divider() }
                         }
                         if let enem = weights.minimos?.enem, enem >= 1 {
                             Divider()
-                            LabeledContent("Média mínima", value: enem.formatted()).padding(.vertical, 10)
+                            LabeledContent("Média mínima", value: enem.formatted()).padding(.vertical, Space.m)
                         }
                     }
-                    .padding(.horizontal)
-                    .chunky()
+                    .padding(.horizontal, Space.l)
+                    .card(padding: 0)
                 }
 
                 if let modalities = selected?.modalities, !modalities.isEmpty {
-                    Text("Todas as modalidades em \(edition)").font(.headline)
-                    ForEach(modalities) { modality in
-                        HStack(alignment: .top, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(modality.modalityName).font(.subheadline)
-                                if let vacancies = modality.vacancies {
-                                    Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(.secondary)
+                    Text("Todas as modalidades em \(edition)").font(.headline).padding(.top, Space.s)
+                    VStack(spacing: 0) {
+                        ForEach(Array(modalities.enumerated()), id: \.element.id) { index, modality in
+                            if index > 0 { Divider() }
+                            HStack(alignment: .top, spacing: Space.m) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(modality.modalityName).font(.subheadline)
+                                    if let vacancies = modality.vacancies {
+                                        Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                VStack(alignment: .trailing, spacing: Space.xs) {
+                                    Text(modality.cut?.score ?? "–").font(.headline.monospacedDigit())
+                                    // Under a minimum the student is out of every modality, so no green badge.
+                                    if let average, let cut = modality.cut, issues.isEmpty { DifferenceBadge(difference: average - cut) }
                                 }
                             }
-                            Spacer(minLength: 0)
-                            VStack(alignment: .trailing, spacing: 3) {
-                                Text(modality.cut?.score ?? "–").font(.headline.monospacedDigit())
-                                // Under a minimum the student is out of every modality, so no green badge.
-                                if let average, let cut = modality.cut, issues.isEmpty { DifferenceBadge(difference: average - cut) }
-                            }
+                            .padding(.vertical, Space.m)
                         }
-                        .padding()
-                        .chunky()
                     }
+                    .padding(.horizontal, Space.l)
+                    .card(padding: 0)
                 }
 
                 if let partials = ampla?.partialScores?.filter({ $0.score > 0 }), partials.count > 1 {
-                    Text("Parciais da ampla concorrência").font(.headline)
+                    Text("Parciais da ampla concorrência").font(.headline).padding(.top, Space.s)
                     Chart(partials) {
                         LineMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
                         PointMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
@@ -147,69 +140,80 @@ struct ResultView: View {
                     .chartYScale(domain: .automatic(includesZero: false))
                     .chartXScale(range: .plotDimension(padding: 24))  // room for the first and last labels
                     .frame(height: 180)
-                    .padding()
-                    .chunky()
+                    .card()
                 }
 
                 Text("A nota de corte muda a cada edição: este resultado é uma simulação, não uma garantia de vaga. Fonte: sisu.mec.gov.br, via XTRI. Valores ainda não verificados com o MEC.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            .padding()
+            .padding(Space.l)
         }
         .bottomBar { Button("Simular outro curso") { dismiss() } }
     }
 }
 
-/// The answer the student came for, in one glance.
-struct VerdictBanner: View {
+/// The answer the student came for, in one glance: the verdict and the two numbers behind it.
+struct VerdictCard: View {
     let verdict: Verdict
     let edition: String
+    let average: String
+    let cutoff: String
 
     var body: some View {
-        let look: (mood: Mood, title: String, text: String, fill: Color, ink: Color) = switch verdict {
+        let look: (mood: Mood, title: String, text: String, colors: [Color]) = switch verdict {
         case .above(let points):
             (.happy, "Você passaria!",
-             "Sua média ficou \(points.score) acima do corte da ampla concorrência de \(edition).", Theme.green, Theme.greenEdge)
+             "Sua média ficou \(points.score) acima do corte da ampla concorrência de \(edition).",
+             [Theme.greenEdge, Theme.greenDeep])
         case .below(let points):
             (.sad, "Ainda não deu",
-             "Faltaram \(points.score) pontos para o corte da ampla concorrência de \(edition). Bora simular outro curso?", Theme.red, Theme.redEdge)
+             "Faltaram \(points.score) pontos para o corte da ampla concorrência de \(edition). Bora simular outro curso?",
+             [Theme.redEdge, Theme.redDeep])
         case .belowMinimum(let subjects):
             (.sad, "Abaixo da nota mínima",
-             "Este curso exige uma nota mínima que você não atingiu em: \(subjects.joined(separator: ", ")).", Theme.red, Theme.redEdge)
+             "Este curso exige uma nota mínima que você não atingiu em: \(subjects.joined(separator: ", ")).",
+             [Theme.redEdge, Theme.redDeep])
         case .noCutoff:
             (.thinking, "Sem nota de corte",
-             "Não há nota de corte da ampla concorrência em \(edition) para comparar.", Theme.blue, Color(white: 0.25))
+             "Não há nota de corte da ampla concorrência em \(edition) para comparar.",
+             [Color(white: 0.32), Theme.ink])
         case .noAverage:
             (.thinking, "Sem pesos nesta edição",
-             "Os pesos de \(edition) não estão disponíveis, então não dá para calcular sua média.", Theme.blue, Color(white: 0.25))
+             "Os pesos de \(edition) não estão disponíveis, então não dá para calcular sua média.",
+             [Color(white: 0.32), Theme.ink])
         }
-        HStack(alignment: .top, spacing: 12) {
-            MascotFace(size: 76, mood: look.mood)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(look.title).font(.title3.weight(.heavy)).foregroundStyle(look.ink)
-                Text(look.text).font(.subheadline)
+        VStack(alignment: .leading, spacing: Space.l) {
+            HStack(alignment: .top, spacing: Space.m) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(look.title).font(.display)
+                    Text(look.text).font(.subheadline)
+                }
+                Spacer(minLength: 0)
+                MascotFace(size: 80, mood: look.mood, fill: .white.opacity(0.2))
             }
-            Spacer(minLength: 0)
+            .accessibilityElement(children: .combine)
+            HStack(spacing: Space.s) {
+                figure(average, "Sua média")
+                figure(cutoff, "Corte \(edition)")
+            }
         }
-        .padding()
-        .background(look.fill.opacity(0.15), in: .rect(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(.white)
+        .padding(Space.xl)
+        .background(
+            LinearGradient(colors: look.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: .rect(cornerRadius: Radius.hero)
+        )
     }
-}
 
-struct Stat: View {
-    let label: String
-    let value: String
-
-    var body: some View {
+    private func figure(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.title2.weight(.heavy).monospacedDigit())
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.figure)
+            Text(label).font(.caption.weight(.medium))
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .chunky()
+        .padding(.vertical, Space.m)
+        .background(.white.opacity(0.16), in: .rect(cornerRadius: Radius.control))
         .accessibilityElement(children: .combine)
     }
 }

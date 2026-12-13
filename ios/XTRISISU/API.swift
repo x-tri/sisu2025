@@ -44,6 +44,25 @@ enum API {
         try await get("stats")
     }
 
+    /// One id per launch, never stored: it only tells one student's simulations from another's.
+    private static let session = UUID().uuidString.lowercased()
+
+    /// Counts one simulation of a course for the "em alta" ranking. Only the course goes: no scores,
+    /// no result. Fire and forget, because a lost count must never get in the student's way.
+    static func countSimulation(course code: Int) {
+        #if targetEnvironment(simulator)
+        return  // test taps are not students
+        #else
+        var request = URLRequest(url: base.appending(path: "events"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "session_id": session, "event": "result_view", "path": "/app/ios", "course_code": code,
+        ])
+        Task { _ = try? await URLSession.shared.data(for: request) }
+        #endif
+    }
+
     /// The two rules that decide a green or orange badge, checked against real payload shapes.
     static func selfCheck() {
         let json = """
@@ -57,6 +76,8 @@ enum API {
         assert(year.ampla?.cut == 567.14)        // a quota named "ampla" is not ampla concorrência
         assert(year.modalities[2].cut == nil)    // a zero cut score means "no data"
         assert(year.id == 20261)                 // no semester in the payload means the first
+        // The events route refuses any session id that is not a lowercase UUID v4.
+        assert(session.wholeMatch(of: /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/) != nil)
     }
 }
 
@@ -96,8 +117,25 @@ struct Reference: Decodable {
 
 // MARK: - /api/stats
 
-/// The home dashboard's rankings, all in ampla concorrência.
+/// The home dashboard: what students simulated, then the SISU's rankings in ampla concorrência.
 struct DashboardStats: Decodable {
+    /// What students simulated on the site and in the app over the last `days`.
+    struct Trending: Decodable {
+        struct Course: Decodable, Identifiable {
+            let name: String
+            let students: Int
+            /// Part of the students who simulated this course, from 0 to 1.
+            let share: Double
+            var id: String { name }
+        }
+
+        let days: Int
+        let students: Int
+        let simulations: Int
+        let passRate: Double?
+        let courses: [Course]
+    }
+
     struct Totals: Decodable {
         let courses, institutions, states, applications: Int
     }
@@ -131,6 +169,8 @@ struct DashboardStats: Decodable {
         let offers: [Offer]
     }
 
+    /// Missing while too few students simulated, or from a server that does not count them yet.
+    let trending: Trending?
     let totals: Totals
     let mostChosen: Courses
     let mostDisputed: Offers

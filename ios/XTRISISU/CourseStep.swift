@@ -10,7 +10,7 @@ struct CourseStep: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.m) {
                 MascotSays(says, mood: failed || (courses.isEmpty && !loading) ? .thinking : .ok)
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -18,28 +18,26 @@ struct CourseStep: View {
                         .autocorrectionDisabled()
                         .submitLabel(.search)
                 }
-                .padding()
-                .chunky()
+                .card()
 
                 if failed {
-                    Button("Tentar de novo") { Task { await load() } }.buttonStyle(ChunkyButtonStyle())
+                    Button("Tentar de novo") { Task { await load() } }.buttonStyle(SoftButtonStyle())
                 } else if courses.isEmpty && loading {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl)
                 }
 
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: Space.m) {
                     ForEach(courses) { course in
                         NavigationLink(value: Step.result(code: course.code)) {
-                            CourseRow(course: course, verdict: verdict(course))
-                                .padding()
-                                .chunky()
+                            CourseRow(course: course, verdict: verdict(course)).card()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(RowButtonStyle())
                     }
                 }
             }
-            .padding()
+            .padding(Space.l)
         }
+        .screen()
         .scrollDismissesKeyboard(.interactively)
         .task(id: text) {
             loading = true
@@ -84,23 +82,24 @@ struct CourseRow: View {
     let verdict: Verdict
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .top, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.xs) {
                 Text(course.name).font(.headline).multilineTextAlignment(.leading)
-                Text([course.universityAcronym ?? course.university, course.campus]
+                Text([course.universityAcronym ?? course.university, course.city, course.campus]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
-                Text([course.city, course.degree, course.schedule]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                // The shift comes first: it is what tells two offers of the same course apart.
+                HStack(spacing: Space.xs) {
+                    ForEach([course.schedule, course.degree].compactMap { $0 }, id: \.self) { Tag($0) }
+                }
+                .padding(.top, 2)
             }
             Spacer(minLength: 0)
             if let reference = course.reference, let cutoff = reference.cutoff {
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: .trailing, spacing: Space.xs) {
                     Text(cutoff.score).font(.headline.monospacedDigit())
                     Text("corte \(String(reference.edition))").font(.caption2).foregroundStyle(.secondary)
                     switch verdict {
@@ -123,8 +122,8 @@ struct DifferenceBadge: View {
         let above = difference >= 0
         Text((above ? "+" : "") + difference.score)
             .font(.caption.bold().monospacedDigit())
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Space.s)
+            .padding(.vertical, 3)
             .background((above ? Theme.green : Theme.red).opacity(0.15), in: .capsule)
             .foregroundStyle(above ? Theme.greenEdge : Theme.redEdge)
             .accessibilityLabel(above
