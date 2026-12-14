@@ -72,6 +72,8 @@ struct ResultView: View {
                 VerdictCard(verdict: verdict, edition: edition,
                             average: average?.score ?? "–", cutoff: ampla?.cut?.score ?? "–")
 
+                FollowCourseButton(code: code)
+
                 if editions.count > 1 {
                     ChipPicker(label: "Edição do SISU", options: editions.map { (Int?.some($0.id), label($0)) },
                                selection: $editionID)

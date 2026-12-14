@@ -9,7 +9,7 @@ const PATH = '/politica-de-privacidade'
 const CRUMBS: Crumb[] = [{ name: 'Simulador SISU', href: '/' }, { name: 'Política de Privacidade' }]
 const DESCRIPTION =
   'Como o XTRI SISU e o aplicativo Passei no SISU tratam dados pessoais: notas do ENEM no seu aparelho, métricas anônimas sem cookies e avisos por WhatsApp ou e-mail apenas com o seu consentimento. Política em conformidade com a LGPD.'
-const UPDATED_AT = '13 de dezembro de 2026'
+const UPDATED_AT = '14 de dezembro de 2026'
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade e Cookies',
@@ -151,6 +151,14 @@ export default function PrivacyPage(): JSX.Element {
               mais simulados e segue a seção 2.5.
             </li>
             <li>
+              <strong>Notificações (opcionais):</strong> se você liga os “Avisos do SISU” ou toca no sino de um
+              curso, e permite as notificações no iPhone, o aplicativo envia aos nossos servidores o código de
+              notificação que a Apple cria para o aparelho, os códigos dos cursos que você acompanha e se quer os
+              avisos gerais. Nada disso identifica você: não há nome, contato nem notas. As mensagens saem pelo
+              serviço de notificações da Apple (APNs) e dizem só o que mudou, como a nova nota de corte de um
+              curso. Ao desligar os avisos e deixar de acompanhar todos os cursos, o registro é apagado.
+            </li>
+            <li>
               <strong>Registros de acesso:</strong> as requisições do aplicativo geram os mesmos registros
               técnicos da seção 2.3.
             </li>
@@ -170,6 +178,10 @@ export default function PrivacyPage(): JSX.Element {
             <li>
               <strong>Avisos por WhatsApp e e-mail:</strong> consentimento (art. 7º, I), livre e específico,
               revogável a qualquer momento.
+            </li>
+            <li>
+              <strong>Notificações do aplicativo:</strong> consentimento (art. 7º, I), dado ao permitir as
+              notificações e ao escolher os avisos, revogável no próprio aplicativo ou nos Ajustes do iPhone.
             </li>
             <li>
               <strong>Consultas ao catálogo e registros de acesso:</strong> legítimo interesse na operação,
@@ -234,7 +246,8 @@ export default function PrivacyPage(): JSX.Element {
           <p>
             Não vendemos dados pessoais e não os cedemos para publicidade. Utilizamos provedores de infraestrutura
             que atuam como operadores, exclusivamente para hospedar o site e armazenar a base pública de notas de
-            corte: a Hostinger (hospedagem) e o Supabase (banco de dados). Esses provedores podem processar dados
+            corte: a Hostinger (hospedagem) e o Supabase (banco de dados). As notificações do aplicativo são entregues
+            pelo serviço de notificações da Apple. Esses provedores podem processar dados
             fora do Brasil, hipótese amparada pelo art. 33 da LGPD e pelas cláusulas contratuais de proteção de
             dados de cada fornecedor.
           </p>
@@ -247,6 +260,10 @@ export default function PrivacyPage(): JSX.Element {
             <li>Notas e estado no aplicativo: até você excluir o aplicativo do aparelho.</li>
             <li>Registros de acesso: pelo prazo necessário à segurança e às obrigações legais aplicáveis.</li>
             <li>Contatos para avisos: até 31/12/2027, ou até você cancelar.</li>
+            <li>
+              Registro de notificações do aplicativo: até você desligar os avisos e deixar de acompanhar os cursos,
+              ou até a Apple informar que o código do aparelho deixou de valer (por exemplo, ao excluir o aplicativo).
+            </li>
             <li>Eventos de medição: sem dados pessoais, mantidos para análise de funil.</li>
             <li>Mensagens de contato: pelo tempo necessário ao atendimento e ao cumprimento de obrigações legais.</li>
           </ul>

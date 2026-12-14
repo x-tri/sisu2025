@@ -8,7 +8,11 @@ enum Step: Hashable {
 
 @main
 struct XTRISISUApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var phase
     @State private var scores = Scores()
+    @State private var push = Push.shared
+    @State private var path: [Step] = []
 
     init() {
         #if DEBUG
@@ -19,7 +23,7 @@ struct XTRISISUApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
+            NavigationStack(path: $path) {
                 HomeView()
                     .navigationDestination(for: Step.self) { step in
                         switch step {
@@ -31,6 +35,16 @@ struct XTRISISUApp: App {
                     }
             }
             .environment(scores)
+            // Permission or token may have changed while the app was away (Settings, a restore).
+            .onChange(of: phase, initial: true) { _, phase in
+                if phase == .active { Task { await push.refresh() } }
+            }
+            // A tapped notification about a course opens its result over the home.
+            .onChange(of: push.opened) { _, code in
+                guard let code else { return }
+                path = [.result(code: code)]
+                push.opened = nil
+            }
             .fontDesign(.rounded)
             .tint(Theme.accent)
             .preferredColorScheme(.light)

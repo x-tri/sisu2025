@@ -45,6 +45,7 @@ struct HomeView: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl)
                 }
+                GeneralAlertsCard().padding(.top, Space.s)
                 // App Review asks for the policy to be reachable from inside the app (guideline 5.1.1).
                 Link("Política de privacidade", destination: API.privacyPolicy)
                     .font(.footnote.weight(.semibold))

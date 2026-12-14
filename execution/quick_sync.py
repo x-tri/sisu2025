@@ -20,6 +20,9 @@ MEUSISU_API = "https://d3hf41n0t98fq2.cloudfront.net/api"
 # Unique index on cut_scores; without it PostgREST resolves conflicts on `id` and re-syncs fail with 409
 CUT_SCORES_CONFLICT_KEY = "course_id,year,modality_code"
 TARGET_YEAR = 2026  # Ano do SISU atual
+# Push do app iOS: depois do sync, o site compara os cortes dos cursos acompanhados e avisa.
+PUSH_ADMIN_SECRET = os.environ.get("PUSH_ADMIN_SECRET", "")
+PUSH_NOTIFY_URL = os.environ.get("PUSH_NOTIFY_URL", "https://xtrisisu.com/api/push/cut-changes")
 
 HEADERS = {
     "apikey": SUPABASE_KEY,
@@ -107,6 +110,18 @@ def sync_course_cut_scores(course):
     except Exception as e:
         return (code, 0, str(e))
 
+def notify_push():
+    """Pede ao site para avisar quem acompanha cursos cujo corte mudou. Falha não derruba o sync."""
+    if not PUSH_ADMIN_SECRET:
+        log("Push: PUSH_ADMIN_SECRET ausente, avisos não enviados")
+        return
+    try:
+        resp = requests.post(PUSH_NOTIFY_URL, headers={"Authorization": f"Bearer {PUSH_ADMIN_SECRET}"},
+                             timeout=300)
+        log(f"Push: HTTP {resp.status_code} {resp.text[:200]}")
+    except requests.RequestException as e:
+        log(f"Push: falhou ({e})")
+
 def main():
     log("=" * 50)
     log(f"🚀 XTRI SISU {TARGET_YEAR} - Quick Cut Score Sync")
@@ -140,6 +155,9 @@ def main():
     log(f"   Cursos com dados {TARGET_YEAR}: {courses_with_data}")
     log(f"   Total de registros atualizados: {total_updated}")
     log("=" * 50)
+
+    if total_updated > 0:
+        notify_push()
 
 if __name__ == "__main__":
     main()
