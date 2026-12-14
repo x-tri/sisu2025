@@ -74,6 +74,10 @@ export default function SeoShell({ crumbs, currentPath, children }: SeoShellProp
           {' · '}
           <Link href="/universidades">Universidades</Link>
           {' · '}
+          <Link href="/onde-passo-com-nota">Onde passo com sua nota</Link>
+          {' · '}
+          <Link href="/lista-de-espera-sisu">Lista de espera</Link>
+          {' · '}
           <a href="https://xtri.online" target="_blank" rel="noopener noreferrer">XTRI</a>
           {' · '}
           <a href="https://rankingenem.com" target="_blank" rel="noopener noreferrer">Ranking ENEM por escola</a>

@@ -219,6 +219,9 @@ export default async function MedicineHubPage(): Promise<JSX.Element> {
         <div className={styles.heroActions}>
           <Link className={styles.cta} href="/">Abrir o simulador SISU</Link>
         </div>
+        <p>
+          Veja também: <Link className={styles.link} href="/nota-de-corte-curso">Outros cursos</Link>
+        </p>
       </section>
 
       <section className={styles.card} aria-labelledby="perguntas">

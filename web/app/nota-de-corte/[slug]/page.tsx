@@ -8,7 +8,8 @@ import SeoShell, { type Crumb } from '@/components/seo/SeoShell'
 import styles from '@/components/seo/SeoShell.module.css'
 import { getBrazilianStateName } from '@/lib/brazilian-states'
 import { courseAnswers, faqJsonLd, isRealMinimum } from '@/lib/course-faq'
-import { loadCoursePage, type CoursePageData } from '@/lib/course-page-data'
+import { MIN_OFFERS_PER_COURSE, courseAggregatePath, courseSlugOf } from '@/lib/course-aggregate'
+import { loadCourseGroups, loadCoursePage, type CoursePageData } from '@/lib/course-page-data'
 import {
   amplaHistory,
   coursePath,
@@ -23,6 +24,7 @@ import {
   serializeJsonLd,
   universityPath,
 } from '@/lib/course-seo'
+import { MEDICINE_HUB_PATH, isMedicineCourse } from '@/lib/medicine-seo'
 import type { ReferenceType } from '@/types/course'
 
 interface PageProps {
@@ -116,6 +118,11 @@ export default async function CourseReferencePage({ params }: PageProps): Promis
   const { edition, institution, place, editionReferences, ampla, history, answers } = describe(data)
   const capturedAt = formatDate(ampla?.capturedAt ?? editionReferences[0]?.capturedAt ?? null)
   const stateName = getBrazilianStateName(course.state)
+  const aggregateSlug = courseSlugOf(course.name)
+  const aggregateGroups = await loadCourseGroups().catch(() => null)
+  const hasAggregate = isMedicineCourse(course.name)
+    || (aggregateGroups?.groups.find(group => group.slug === aggregateSlug)?.offers.length ?? 0) >= MIN_OFFERS_PER_COURSE
+  const aggregateHref = isMedicineCourse(course.name) ? MEDICINE_HUB_PATH : courseAggregatePath(aggregateSlug)
   const crumbs: Crumb[] = [
     { name: 'Simulador SISU', href: '/' },
     { name: 'Universidades', href: '/universidades' },
@@ -291,6 +298,13 @@ export default async function CourseReferencePage({ params }: PageProps): Promis
           <p>
             <Link className={styles.link} href={universityPath(course.university)}>
               Ver todos os cursos de {institution ?? course.university} no SISU
+            </Link>
+          </p>
+        ) : null}
+        {hasAggregate ? (
+          <p>
+            <Link className={styles.link} href={aggregateHref}>
+              Ver a nota de corte de {course.name} em todas as instituições
             </Link>
           </p>
         ) : null}

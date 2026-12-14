@@ -16,9 +16,10 @@ import styles from './PlatformOffer.module.css'
 interface PlatformOfferProps {
   position: Exclude<OfferPosition, 'header' | 'resultado_falta' | 'resultado_passa'>
   variant?: 'strip' | 'card'
+  showPrice?: boolean
 }
 
-export default function PlatformOffer({ position, variant = 'card' }: PlatformOfferProps) {
+export default function PlatformOffer({ position, variant = 'card', showPrice = true }: PlatformOfferProps) {
   return (
     <section
       className={`${styles.offer} ${variant === 'strip' ? styles.strip : styles.card}`}
@@ -30,7 +31,7 @@ export default function PlatformOffer({ position, variant = 'card' }: PlatformOf
         <p className={styles.subtitle}>{OFFER_SUBTITLE}</p>
       </div>
       <div className={styles.action}>
-        <p className={styles.price}>{OFFER_PRICE}</p>
+        {showPrice ? <p className={styles.price}>{OFFER_PRICE}</p> : null}
         <a
           className={styles.button}
           href={offerUrl(position)}

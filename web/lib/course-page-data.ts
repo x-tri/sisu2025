@@ -9,8 +9,9 @@ import {
   type MedicineOffer,
   type MedicineUniversity,
 } from '@/lib/medicine-seo'
-import { supabase, type Course, type CourseWeights, type CutScore } from '@/lib/supabase'
-import type { CourseReference, CourseSearchItem } from '@/types/course'
+import { groupOffersByCourse, type CourseGroup } from '@/lib/course-aggregate'
+import { SEO_REVALIDATE_SECONDS, supabase, type Course, type CourseWeights, type CutScore } from '@/lib/supabase'
+import type { CourseReference, CourseSearchItem, CourseWeightVector } from '@/types/course'
 
 export interface CoursePageData {
   course: Course
@@ -86,4 +87,70 @@ export async function loadUniversity(slug: string): Promise<UniversityGroup | nu
 
 export async function loadMedicineUniversity(slug: string): Promise<MedicineUniversity | null> {
   return groupMedicineByUniversity(await loadMedicineOffers()).find(university => university.slug === slug) ?? null
+}
+
+export const loadEditionCutoffs = cache(async (): Promise<{ edition: number; byCourseId: Map<number, number> } | null> => {
+  const latest = await supabase.getLatestAmplaEdition(SEO_REVALIDATE_SECONDS)
+  if (latest.error) throw new Error(latest.error)
+  if (latest.data === null) return null
+
+  const cutoffs = await supabase.getAmplaCutoffsByEdition(latest.data, SEO_REVALIDATE_SECONDS)
+  if (!cutoffs.data) throw new Error(cutoffs.error || 'Edition cut-offs unavailable')
+
+  const byCourseId = new Map<number, number>()
+  for (const row of cutoffs.data) {
+    if (row.cut_score > 0 && row.cut_score <= 1000) byCourseId.set(row.course_id, row.cut_score)
+  }
+  return byCourseId.size === 0 ? null : { edition: latest.data, byCourseId }
+})
+
+export const loadCourseGroups = cache(async (): Promise<{ edition: number; groups: CourseGroup[] } | null> => {
+  const [catalog, cutoffs] = await Promise.all([
+    supabase.getCourseCatalog({ revalidate: SEO_REVALIDATE_SECONDS }),
+    loadEditionCutoffs(),
+  ])
+  if (!catalog.data) throw new Error(catalog.error || 'Course catalog unavailable')
+  if (!cutoffs) return null
+  return { edition: cutoffs.edition, groups: groupOffersByCourse(catalog.data, cutoffs.byCourseId, cutoffs.edition) }
+})
+
+export async function loadCourseGroupDetail(slug: string): Promise<{ edition: number; group: CourseGroup } | null> {
+  const loaded = await loadCourseGroups()
+  const found = loaded?.groups.find(group => group.slug === slug)
+  if (!loaded || !found) return null
+
+  const ids = found.offers.map(offer => offer.course.id)
+  const [history, weights] = await Promise.all([
+    supabase.getAmplaCutoffHistory(ids, SEO_REVALIDATE_SECONDS),
+    supabase.getWeightsForCourses(ids, SEO_REVALIDATE_SECONDS),
+  ])
+  if (!history.data) throw new Error(history.error || 'Cut-off history unavailable')
+  if (!weights.data) throw new Error(weights.error || 'Weights unavailable')
+
+  const cutoffsByCourse = new Map<number, Record<number, number>>()
+  for (const row of history.data) {
+    if (row.cut_score <= 0 || row.cut_score > 1000) continue
+    const years = cutoffsByCourse.get(row.course_id) ?? {}
+    years[row.year] = row.cut_score
+    cutoffsByCourse.set(row.course_id, years)
+  }
+
+  const weightsByCourse = new Map<number, CourseWeightVector>()
+  for (const row of weights.data) {
+    // Rows come newest first: keep the first one at or before the edition.
+    if (row.year > loaded.edition || weightsByCourse.has(row.course_id)) continue
+    weightsByCourse.set(row.course_id, row)
+  }
+
+  return {
+    edition: loaded.edition,
+    group: {
+      ...found,
+      offers: found.offers.map(offer => ({
+        ...offer,
+        cutoffs: { ...offer.cutoffs, ...cutoffsByCourse.get(offer.course.id) },
+        weights: weightsByCourse.get(offer.course.id) ?? null,
+      })),
+    },
+  }
 }
