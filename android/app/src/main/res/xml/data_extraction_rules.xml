@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The scores and the push token stay on this phone: no cloud backup, no device transfer of the token. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="push.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="push.xml" />
+    </device-transfer>
+</data-extraction-rules>

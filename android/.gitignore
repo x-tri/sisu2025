@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+# Secrets: the upload key and Firebase config stay on this machine.
+*.jks
+*.keystore
+keystore.properties
+app/google-services.json
