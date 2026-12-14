@@ -402,7 +402,7 @@ fun GeneralAlertsCard(modifier: Modifier = Modifier) {
             Text("Avisos do SISU", style = Type.headline, color = Palette.ink, modifier = Modifier.weight(1f))
             Switch(
                 checked = Push.general,
-                onCheckedChange = { on -> if (on) withNotifications { Push.setGeneral(true) } else Push.setGeneral(false) },
+                onCheckedChange = { on -> if (on) withNotifications { Push.updateGeneral(true) } else Push.updateGeneral(false) },
                 colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent, checkedThumbColor = Color.White),
             )
         }

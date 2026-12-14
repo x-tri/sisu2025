@@ -86,7 +86,7 @@ object Push {
         return true
     }
 
-    fun setGeneral(on: Boolean) {
+    fun updateGeneral(on: Boolean) {
         general = on
         save()
         register()

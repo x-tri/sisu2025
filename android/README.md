@@ -3,7 +3,7 @@
 Este é o app Android nativo, em Kotlin e Jetpack Compose. Ele é a tradução tela por tela do app iOS (`ios/XTRISISU`). Usa a mesma API (`https://xtrisisu.com/api`) e as mesmas regras de média e de veredito, e `ParityTest.kt` repete as verificações do `selfCheck` do iOS.
 
 - **applicationId:** `com.xtri.sisu`, o mesmo do iOS. Não muda depois da primeira publicação.
-- **minSdk 26** (Android 8). **targetSdk/compileSdk 36** (Android 16, exigido pela Play para apps novos).
+- **minSdk 26** (Android 8). **targetSdk 36** (Android 16, exigido pela Play para apps novos), **compileSdk 37.2** (exigido pelas bibliotecas AndroidX atuais).
 - **Toolchain:** AGP 9.5.3, Kotlin 2.5.0 (Compose compiler), Gradle 9.6.0 pelo wrapper, JDK 21.
 
 ## Ambiente (Mac mini)
@@ -13,7 +13,7 @@ brew install openjdk@21
 brew install --cask android-commandlinetools
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 sdkmanager --sdk_root=$HOME/Library/Android/sdk --licenses
-sdkmanager --sdk_root=$HOME/Library/Android/sdk "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis_playstore;arm64-v8a"
+sdkmanager --sdk_root=$HOME/Library/Android/sdk "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" "emulator" "system-images;android-36;google_apis_playstore;arm64-v8a"
 echo "sdk.dir=$HOME/Library/Android/sdk" > android/local.properties
 ```
 
