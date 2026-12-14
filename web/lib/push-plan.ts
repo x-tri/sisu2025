@@ -1,7 +1,8 @@
-import { cutChangeMessage, formatScore, type PushEnvironment } from '@/lib/push-validation'
+import { cutChangeMessage, formatScore, type PushEnvironment, type PushPlatform } from '@/lib/push-validation'
 
 export interface FollowingDevice {
   token: string
+  platform: PushPlatform
   environment: PushEnvironment
   courses: number[]
 }
@@ -22,6 +23,7 @@ export interface Snapshot {
 
 export interface PlannedPush {
   token: string
+  platform: PushPlatform
   environment: PushEnvironment
   title: string
   body: string
@@ -67,10 +69,11 @@ export function planCutChanges(
     const hits = device.courses.filter(code => messages.has(code))
     if (hits.length === 0) continue
     if (hits.length === 1) {
-      pushes.push({ token: device.token, environment: device.environment, ...messages.get(hits[0])!, courseCode: hits[0] })
+      pushes.push({ token: device.token, platform: device.platform, environment: device.environment, ...messages.get(hits[0])!, courseCode: hits[0] })
     } else {
       pushes.push({
         token: device.token,
+        platform: device.platform,
         environment: device.environment,
         title: 'Notas de corte atualizadas',
         body: `${hits.length} cursos que você acompanha tiveram a nota de corte alterada. Toque para conferir.`,

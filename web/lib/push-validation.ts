@@ -4,9 +4,11 @@ export const MAX_PUSH_BODY_BYTES = 2048
 export const MAX_FOLLOWED_COURSES = 30
 
 export type PushEnvironment = 'sandbox' | 'production'
+export type PushPlatform = 'ios' | 'android'
 
 export interface PushDeviceRow {
   token: string
+  platform: PushPlatform
   environment: PushEnvironment
   courses: number[]
   general: boolean
@@ -20,21 +22,29 @@ export interface BroadcastMessage {
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
-const TOKEN = /^[0-9a-f]{64,200}$/
+// APNs device tokens are hex (sent lowercase); FCM registration tokens are case-sensitive
+// base64url-like text with a colon, about 160 characters today.
+const APNS_TOKEN = /^[0-9a-f]{64,200}$/
+const FCM_TOKEN = /^[A-Za-z0-9_:-]{100,1024}$/
 
 const isCourseCode = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 99_999_999
 
 /**
- * The app sends its whole state on every launch and every change: token, environment,
+ * The app sends its whole state on every launch and every change: token, platform, environment,
  * followed courses and the general-alerts switch. The server keeps exactly that.
  */
 export function parsePushDeviceBody(raw: string): ParseResult<PushDeviceRow> {
   const body = parseObject(raw)
   if (!body) return { ok: false, error: 'invalid_json' }
 
-  const token = typeof body.token === 'string' ? body.token.toLowerCase() : ''
-  if (!TOKEN.test(token)) return { ok: false, error: 'invalid_token' }
+  // The iOS app 1.1 sends no platform, so a missing one means iOS.
+  const platform = body.platform ?? 'ios'
+  if (platform !== 'ios' && platform !== 'android') return { ok: false, error: 'invalid_platform' }
+
+  const given = typeof body.token === 'string' ? body.token : ''
+  const token = platform === 'ios' ? given.toLowerCase() : given
+  if (!(platform === 'ios' ? APNS_TOKEN : FCM_TOKEN).test(token)) return { ok: false, error: 'invalid_token' }
 
   if (body.environment !== 'sandbox' && body.environment !== 'production') {
     return { ok: false, error: 'invalid_environment' }
@@ -48,7 +58,7 @@ export function parsePushDeviceBody(raw: string): ParseResult<PushDeviceRow> {
 
   if (typeof body.general !== 'boolean') return { ok: false, error: 'invalid_general' }
 
-  return { ok: true, value: { token, environment: body.environment, courses, general: body.general } }
+  return { ok: true, value: { token, platform, environment: body.environment, courses, general: body.general } }
 }
 
 export function parseBroadcastBody(raw: string): ParseResult<BroadcastMessage> {

@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 const limiter = createRateLimiter(30, 60_000)
 
-/** The iOS app's whole push state: token, environment, followed courses, general alerts. */
+/** An app's whole push state (iOS or Android): token, platform, environment, followed courses, general alerts. */
 export async function POST(req: NextRequest) {
   if (!limiter.hit(clientIp(req.headers))) {
     return NextResponse.json({ error: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '60' } })

@@ -1,6 +1,7 @@
-import { isDeadToken, sendToTokens, type ApnsConfig, type SendResult } from '@/lib/apns'
+import { apnsConfig, isDeadToken, sendToTokens, type ApnsConfig, type SendResult } from '@/lib/apns'
+import { fcmConfig, isDeadFcmToken, sendToFcmTokens, type FcmConfig } from '@/lib/fcm'
 import type { CourseCut, FollowingDevice, PlannedPush, Snapshot } from '@/lib/push-plan'
-import type { PushDeviceRow, PushEnvironment } from '@/lib/push-validation'
+import type { PushDeviceRow, PushEnvironment, PushPlatform } from '@/lib/push-validation'
 import { supabase } from '@/lib/supabase'
 
 const PAGE = 1000
@@ -18,6 +19,9 @@ async function all<T>(table: string, params: Record<string, string>): Promise<T[
   }
 }
 
+/** A token as a PostgREST filter value: FCM tokens carry ':' and '-', so quote and encode them. */
+const quoted = (token: string) => encodeURIComponent(`"${token}"`)
+
 function chunks<T>(items: T[], size: number): T[][] {
   const out: T[][] = []
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
@@ -27,7 +31,7 @@ function chunks<T>(items: T[], size: number): T[][] {
 /** Keeps exactly the state the app sent; a device that wants nothing is removed. */
 export async function saveDevice(row: PushDeviceRow): Promise<string | null> {
   if (row.courses.length === 0 && !row.general) {
-    const { error } = await supabase.request(`push_devices?token=eq.${row.token}`, { method: 'DELETE' })
+    const { error } = await supabase.request(`push_devices?token=eq.${quoted(row.token)}`, { method: 'DELETE' })
     return error
   }
   const { error } = await supabase.request('push_devices?on_conflict=token', {
@@ -40,12 +44,12 @@ export async function saveDevice(row: PushDeviceRow): Promise<string | null> {
 
 export async function followingDevices(): Promise<FollowingDevice[]> {
   return all<FollowingDevice>('push_devices', {
-    select: 'token,environment,courses', courses: 'neq.{}', order: 'token.asc',
+    select: 'token,platform,environment,courses', courses: 'neq.{}', order: 'token.asc',
   })
 }
 
-export async function generalDevices(): Promise<Array<{ token: string; environment: PushEnvironment }>> {
-  return all('push_devices', { select: 'token,environment', general: 'is.true', order: 'token.asc' })
+export async function generalDevices(): Promise<Array<{ token: string; platform: PushPlatform; environment: PushEnvironment }>> {
+  return all('push_devices', { select: 'token,platform,environment', general: 'is.true', order: 'token.asc' })
 }
 
 /** Latest-edition ampla concorrência cut score of each course code. */
@@ -100,7 +104,7 @@ export async function saveSnapshots(cuts: CourseCut[]): Promise<void> {
 
 export async function deleteTokens(tokens: string[]): Promise<void> {
   for (const group of chunks(tokens, 100)) {
-    await supabase.request(`push_devices?token=in.(${group.join(',')})`, { method: 'DELETE' })
+    await supabase.request(`push_devices?token=in.(${group.map(quoted).join(',')})`, { method: 'DELETE' })
   }
 }
 
@@ -110,25 +114,48 @@ export interface DeliveryReport {
   removed: number
 }
 
-/** Sends, then forgets the tokens Apple says are gone for good. */
-export async function deliver(config: ApnsConfig, pushes: PlannedPush[], collapseId?: string): Promise<DeliveryReport> {
+export interface PushConfigs {
+  apns: ApnsConfig | null
+  fcm: FcmConfig | null
+}
+
+/** Each service is configured on its own; the routes refuse to run only when neither is. */
+export function pushConfigs(): PushConfigs | null {
+  const configs = { apns: apnsConfig(), fcm: fcmConfig() }
+  return configs.apns || configs.fcm ? configs : null
+}
+
+/** Sends, then forgets the tokens Apple or Google say are gone for good. */
+export async function deliver(configs: PushConfigs, pushes: PlannedPush[], collapseId?: string): Promise<DeliveryReport> {
   const results: SendResult[] = []
-  // Pushes with the same text share one connection per environment.
+  const dead: string[] = []
+  // Pushes with the same text share one connection (APNs) or one access token (FCM).
   const groups = new Map<string, PlannedPush[]>()
   for (const push of pushes) {
-    const key = JSON.stringify([push.environment, push.title, push.body, push.courseCode])
+    const key = JSON.stringify([push.platform, push.environment, push.title, push.body, push.courseCode])
     groups.set(key, [...(groups.get(key) || []), push])
   }
   for (const group of Array.from(groups.values())) {
     const first = group[0]
-    results.push(...await sendToTokens(config, first.environment, group.map(p => p.token), {
+    const tokens = group.map(p => p.token)
+    const message = {
       title: first.title,
       body: first.body,
       courseCode: first.courseCode,
       collapseId: collapseId ?? (first.courseCode ? `course-${first.courseCode}` : undefined),
-    }))
+    }
+    if (first.platform === 'android') {
+      if (!configs.fcm) continue  // not configured yet: those devices simply get nothing
+      const sent = await sendToFcmTokens(configs.fcm, tokens, message)
+      results.push(...sent)
+      dead.push(...sent.filter(isDeadFcmToken).map(r => r.token))
+    } else {
+      if (!configs.apns) continue
+      const sent = await sendToTokens(configs.apns, first.environment, tokens, message)
+      results.push(...sent)
+      dead.push(...sent.filter(isDeadToken).map(r => r.token))
+    }
   }
-  const dead = results.filter(isDeadToken).map(r => r.token)
   if (dead.length) await deleteTokens(dead)
   const sent = results.filter(r => r.status === 200).length
   return { sent, failed: results.length - sent, removed: dead.length }

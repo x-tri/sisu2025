@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { apnsConfig } from '@/lib/apns'
 import { planCutChanges } from '@/lib/push-plan'
-import { deliver, followingDevices, latestCuts, saveSnapshots, snapshots } from '@/lib/push-store'
+import { deliver, pushConfigs, followingDevices, latestCuts, saveSnapshots, snapshots } from '@/lib/push-store'
 import { hasSecret } from '@/lib/push-validation'
 
 export const runtime = 'nodejs'
@@ -19,8 +18,8 @@ export async function POST(req: NextRequest) {
   if (!hasSecret(req.headers.get('authorization'), process.env.PUSH_ADMIN_SECRET)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
-  const config = apnsConfig()
-  if (!config) return NextResponse.json({ error: 'apns_not_configured' }, { status: 503 })
+  const config = pushConfigs()
+  if (!config) return NextResponse.json({ error: 'push_not_configured' }, { status: 503 })
   if (running) return NextResponse.json({ error: 'already_running' }, { status: 409 })
 
   running = true

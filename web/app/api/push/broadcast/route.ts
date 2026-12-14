@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { apnsConfig } from '@/lib/apns'
 import { parseObject } from '@/lib/event-validation'
-import { deliver, generalDevices } from '@/lib/push-store'
+import { deliver, pushConfigs, generalDevices } from '@/lib/push-store'
 import { MAX_PUSH_BODY_BYTES, hasSecret, parseBroadcastBody } from '@/lib/push-validation'
 import { readLimitedBody } from '@/lib/read-body'
 
@@ -18,8 +17,8 @@ export async function POST(req: NextRequest) {
   if (!hasSecret(req.headers.get('authorization'), process.env.PUSH_ADMIN_SECRET)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
-  const config = apnsConfig()
-  if (!config) return NextResponse.json({ error: 'apns_not_configured' }, { status: 503 })
+  const config = pushConfigs()
+  if (!config) return NextResponse.json({ error: 'push_not_configured' }, { status: 503 })
 
   const raw = await readLimitedBody(req, MAX_PUSH_BODY_BYTES)
   if (raw === null) return NextResponse.json({ error: 'too_large' }, { status: 413 })
