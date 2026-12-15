@@ -30,6 +30,9 @@ final class Push {
     }
     /// The last state the server accepted, so launches without changes send nothing.
     private var synced: String?
+    /// One request at a time, and one more at the end if the state changed meanwhile.
+    private var syncing = false
+    private var needsSync = false
 
     private init() {
         followed = UserDefaults.standard.array(forKey: Key.courses) as? [Int] ?? []
@@ -38,7 +41,6 @@ final class Push {
     }
 
     var wantsPush: Bool { general || !followed.isEmpty }
-    var denied: Bool { status == .denied }
 
     func isFollowing(_ code: Int) -> Bool { followed.contains(code) }
 
@@ -92,6 +94,10 @@ final class Push {
 
     /// Sends the whole state; the server keeps exactly that (and forgets a device that wants nothing).
     private func sync() {
+        if syncing {
+            needsSync = true
+            return
+        }
         guard let token else { return }
         #if DEBUG
         let environment = "sandbox"
@@ -107,11 +113,18 @@ final class Push {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = data
         request.timeoutInterval = 20
+        syncing = true
         Task {
             // A failed sync is retried on the next launch or change.
-            guard let (_, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 204 else { return }
-            synced = signature
+            if let (_, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 204 {
+                synced = signature
+            }
+            syncing = false
+            if needsSync {
+                needsSync = false
+                sync()
+            }
         }
     }
 }

@@ -25,23 +25,41 @@ export interface DashboardEventRow {
   event: string
   session_id: string
   course_code: number | null
+  /** Missing only on old events; those are treated as belonging to the current window. */
+  created_at?: string | null
+}
+
+export interface DashboardTrendingCourse {
+  name: string
+  students: number
+  /** Part of the current students who simulated this course, from 0 to 1. */
+  share: number
+  /** Students who simulated the course in the previous window of the same length. */
+  previousStudents: number
+  /** Change in students compared with the previous window. */
+  delta: number
 }
 
 /** What students simulated on the site and in the app, over the last `days`. */
 export interface DashboardTrending {
   days: number
+  previousDays: number
   students: number
   simulations: number
-  /** Share of the simulations with a verdict that would pass, from 0 to 1. */
+  /** Estimated probability of approval: passed verdicts / all verdicts, from 0 to 1. */
+  approvalProbability: number | null
+  /** Kept for older app versions. Same value as `approvalProbability`. */
   passRate: number | null
+  /** Number of verdict events (pass or gap) behind `approvalProbability`. */
+  verdicts: number
   /** `share` is the part of the students who simulated the course, from 0 to 1. */
-  courses: Array<{ name: string; students: number; share: number }>
+  courses: DashboardTrendingCourse[]
 }
 
 export interface DashboardStats {
   /** Null while too few students simulated for a ranking to mean anything. */
   trending: DashboardTrending | null
-  totals: { courses: number; institutions: number; states: number; applications: number }
+  totals: { courses: number; institutions: number; states: number; applications: number; edition: number | null }
   /** Applications summed over every offer with the same course name. */
   mostChosen: { edition: number | null; courses: Array<{ name: string; applicants: number; offers: number }> }
   mostDisputed: { edition: number | null; offers: DashboardOffer[] }
@@ -62,16 +80,29 @@ export function buildTrending(
   catalog: CourseSearchItem[],
   events: DashboardEventRow[],
   days: number,
+  now: Date = new Date(),
 ): DashboardTrending | null {
   const names = new Map(catalog.map(course => [course.code, course.name.trim()]))
+  const currentStart = now.getTime() - days * 24 * 60 * 60_000
+  const previousStart = currentStart - days * 24 * 60 * 60_000
   const students = new Set<string>()
   const byName = new Map<string, Set<string>>()
+  const previousByName = new Map<string, Set<string>>()
   let simulations = 0
   let passed = 0
   let missed = 0
   for (const row of events) {
     const name = row.course_code === null ? undefined : names.get(row.course_code)
     if (!name) continue
+    // An event without a timestamp comes from an old row and is counted in the current window.
+    const time = row.created_at ? Date.parse(row.created_at) : now.getTime()
+    if (!Number.isFinite(time) || time < previousStart || time > now.getTime()) continue
+    if (time < currentStart) {
+      if (row.event === 'result_view') {
+        previousByName.set(name, (previousByName.get(name) || new Set<string>()).add(row.session_id))
+      }
+      continue
+    }
     if (row.event === 'result_pass') passed += 1
     if (row.event === 'result_gap') missed += 1
     if (row.event !== 'result_view') continue
@@ -81,14 +112,28 @@ export function buildTrending(
   }
   if (students.size < MIN_TRENDING_STUDENTS) return null
 
+  const approvalProbability = passed + missed > 0 ? passed / (passed + missed) : null
   return {
     days,
+    previousDays: days,
     students: students.size,
     simulations,
-    passRate: passed + missed > 0 ? passed / (passed + missed) : null,
+    approvalProbability,
+    passRate: approvalProbability,
+    verdicts: passed + missed,
     courses: Array.from(byName, ([name, sessions]) => (
-      { name, students: sessions.size, share: sessions.size / students.size }
-    )).sort((left, right) => right.students - left.students || left.name.localeCompare(right.name, 'pt-BR'))
+      {
+        name,
+        students: sessions.size,
+        share: sessions.size / students.size,
+        previousStudents: previousByName.get(name)?.size || 0,
+        delta: sessions.size - (previousByName.get(name)?.size || 0),
+      }
+    )).sort((left, right) => (
+      right.delta - left.delta
+      || right.students - left.students
+      || left.name.localeCompare(right.name, 'pt-BR')
+    ))
       .slice(0, TOP),
   }
 }
@@ -106,6 +151,9 @@ export function buildDashboardStats(
   now = new Date(),
 ): DashboardStats {
   const courses = new Map(catalog.map(course => [course.id, course]))
+  // The home must be one snapshot of one edition, never a mix of different years.
+  const edition = applicants.edition ?? cutoffs.edition
+  const cutoffRows = cutoffs.edition === edition ? cutoffs.rows : []
   const offer = (row: DashboardScoreRow): DashboardOffer | null => {
     const course = courses.get(row.course_id)
     return course ? {
@@ -144,18 +192,19 @@ export function buildDashboardStats(
       institutions: distinct(catalog.map(course => course.university)),
       states: distinct(catalog.map(course => course.state)),
       applications,
+      edition,
     },
     mostChosen: {
-      edition: applicants.edition,
+      edition,
       courses: Array.from(byName.values()).sort((left, right) => right.applicants - left.applicants).slice(0, TOP),
     },
     mostDisputed: {
-      edition: applicants.edition,
+      edition,
       offers: disputed.sort((left, right) => right.applicants! - left.applicants!).slice(0, TOP),
     },
     highestCutoffs: {
-      edition: cutoffs.edition,
-      offers: cutoffs.rows.flatMap(row => {
+      edition,
+      offers: cutoffRows.flatMap(row => {
         const item = offer(row)
         // A zero cut score means "no data" in the database.
         return item && row.cut_score && row.cut_score > 0 ? [{ ...item, cutoff: row.cut_score }] : []

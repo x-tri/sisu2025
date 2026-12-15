@@ -3,8 +3,11 @@ The whole app is four steps:
 - App launch and the home screen with the SISU statistics
 - Typing the five ENEM scores
 - Choosing a state and a course
-- The result screen comparing the weighted average with the cut-off score
-The app has no account, no purchase, no user generated content and asks for no permission.
+- The result screen comparing the weighted average with the cut-off score, with a selector
+  for the student's quota category and the option to compare previous SISU editions
+The app has no account, no purchase and no user generated content. It asks for notification
+permission only when the student turns on an alert (on the home screen or on a course
+result); the rest of the app works without it.
 
 2. APP PURPOSE
 Problem it solves: Brazilian students apply to public universities through SISU with their ENEM exam scores, and each course weighs the five exams differently. It is hard to know where a score is enough.
@@ -23,7 +26,11 @@ Steps to reach the core features:
 Service / Purpose
 https://xtrisisu.com/api (our own server, Next.js with a PostgreSQL database on Supabase) / course list, weights, cut-off scores and statistics
 No third party SDK, no analytics SDK, no advertising and no sign-in provider is used.
-The app sends one anonymous event when a result is shown: the course code and a random identifier that lasts until the app is closed. The scores are never sent.
+The app sends an anonymous event when a result is shown and another when the result is above
+or below the cut-off: the course code, the difference in points (rounded to two decimals) and
+a random identifier that lasts until the app is closed. The scores are never sent.
+When the student turns on notifications, the app sends the device's push token, the course
+codes being followed and the general alert switch to the same server. Scores are never sent.
 
 5. REGIONAL DIFFERENCES
 This app works the same in every region. Its content is in Portuguese and covers Brazilian universities only.

@@ -5,20 +5,39 @@ import Observation
 final class Scores {
     static let subjects = ["Redação", "Linguagens", "Humanas", "Natureza", "Matemática"]
     private static let storageKey = "sisu_scores"
+    private static let filledKey = "sisu_scores_filled"
 
     /// Redação, linguagens, humanas, natureza, matemática (the order of web/lib/score-core.ts).
     var values: [Double] {
-        didSet { UserDefaults.standard.set(values, forKey: Self.storageKey) }
+        didSet { save() }
+    }
+
+    /// Which subjects the student has actually answered. A zero is a valid ENEM score
+    /// (a missing writing exam, for example), so it cannot be inferred from `values`.
+    var filled: [Bool] {
+        didSet { save() }
     }
 
     init() {
         let stored = UserDefaults.standard.array(forKey: Self.storageKey) as? [Double] ?? []
-        values = stored.count == 5 && stored.allSatisfy(Self.isValid) ? stored : Array(repeating: 0, count: 5)
+        let values = stored.count == 5 && stored.allSatisfy(Self.isValid) ? stored : Array(repeating: 0, count: 5)
+        self.values = values
+        if let saved = UserDefaults.standard.array(forKey: Self.filledKey) as? [Bool], saved.count == 5 {
+            self.filled = saved
+        } else {
+            // Before this key existed, a zero always meant "not filled".
+            self.filled = values.map { $0 > 0 }
+        }
     }
 
-    /// All five filled. Like the site, nothing is compared until then, so a half-typed
+    private func save() {
+        UserDefaults.standard.set(values, forKey: Self.storageKey)
+        UserDefaults.standard.set(filled, forKey: Self.filledKey)
+    }
+
+    /// All five answered. Like the site, nothing is compared until then, so a half-typed
     /// set of scores is never averaged with zeros.
-    var complete: Bool { values.allSatisfy { $0 > 0 } }
+    var complete: Bool { filled.allSatisfy { $0 } }
 
     static func isValid(_ score: Double) -> Bool { score.isFinite && score >= 0 && score <= 1000 }
 
@@ -41,22 +60,30 @@ final class Scores {
     func belowMinimum(_ minimums: SubjectValues?, average: Double) -> [String] {
         guard let minimums else { return [] }
         var issues = Self.subjects.indices.compactMap { index -> String? in
-            guard let minimum = minimums.ordered[index], values[index] < minimum else { return nil }
+            guard let minimum = minimums.ordered[index],
+                  Self.rounded2(values[index]) < Self.rounded2(minimum) else { return nil }
             return Self.subjects[index]
         }
-        if let enem = minimums.enem, average < enem { issues.append("média") }
+        if let enem = minimums.enem, Self.rounded2(average) < Self.rounded2(enem) { issues.append("média") }
         return issues
     }
+
+    /// Averages, cutoffs and differences are compared at the two decimals the app shows,
+    /// so a result never says "+0,00" above or "faltaram 0,00" below.
+    static func rounded2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
 
     static func selfCheck() {
         assert(weightedAverage([800, 700, 600, 500, 900], weights: [1, 1, 1, 1, 1]) == 700)
         assert(weightedAverage([1000, 0, 0, 0, 0], weights: [2, 0, 0, 0, 2]) == 500)
+        assert(weightedAverage([0, 700, 600, 500, 900], weights: [1, 1, 1, 1, 1]) == 540)
         assert(weightedAverage([700, 700, 700, 700, 700], weights: [1, nil, 1, 1, 1]) == nil)
         assert(weightedAverage([700, 700, 700, 700, 700], weights: [0, 0, 0, 0, 0]) == nil)
         assert(weightedAverage([1200, 700, 700, 700, 700], weights: [1, 1, 1, 1, 1]) == nil)
 
         assert(Verdict.of(average: 700, cutoff: 650, belowMinimum: []) == .above(50))
         assert(Verdict.of(average: 650, cutoff: 650, belowMinimum: []) == .above(0))
+        assert(Verdict.of(average: 567.136, cutoff: 567.14, belowMinimum: []) == .above(0))
+        assert(Verdict.of(average: 650.004, cutoff: 650.006, belowMinimum: []) == .below(0.01))
         assert(Verdict.of(average: 600, cutoff: 650, belowMinimum: []) == .below(50))
         assert(Verdict.of(average: 700, cutoff: 650, belowMinimum: ["Redação"]) == .belowMinimum(["Redação"]))
         assert(Verdict.of(average: 700, cutoff: nil, belowMinimum: []) == .noCutoff)
@@ -73,7 +100,8 @@ enum Verdict: Equatable {
         guard let average else { return .noAverage }
         if !belowMinimum.isEmpty { return .belowMinimum(belowMinimum) }
         guard let cutoff else { return .noCutoff }
-        return average >= cutoff ? .above(average - cutoff) : .below(cutoff - average)
+        let difference = Scores.rounded2(Scores.rounded2(average) - Scores.rounded2(cutoff))
+        return difference >= 0 ? .above(difference) : .below(-difference)
     }
 }
 

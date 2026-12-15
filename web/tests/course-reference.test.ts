@@ -88,6 +88,16 @@ test('uses final only when a current edition has a cut score and no partials', (
   assert.equal(unknownReference, null)
 })
 
+test('marks the configured final phase as final even with partial history in the row', () => {
+  const finalReference = buildCourseReference(12345, score({
+    partial_scores: [{ day: 1, score: 695.5 }, { day: 2, score: 810 }],
+  }), null, NOW, 2026, 'final')!
+
+  assert.equal(finalReference.referenceType, 'final')
+  assert.equal(finalReference.cutoff, 700)
+  assert.equal(finalReference.partialScores.length, 2)
+})
+
 test('treats a zero cut score as missing reference data', () => {
   const onlyZero = buildCourseReference(12345, score({ cut_score: 0 }), null, NOW)
   assert.equal(onlyZero, null)

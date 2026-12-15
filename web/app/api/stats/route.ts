@@ -18,13 +18,14 @@ const PAGE_SIZE = 1000
 const MAX_PAGES = 30
 const EDITIONS_TO_PROBE = 6
 const TRENDING_DAYS = 30
-const CACHE_CONTROL = 'public, s-maxage=3600, stale-while-revalidate=86400'
+const CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600'
 
 type StatsResult = { status: number; body: DashboardStats | { error: string }; partial?: boolean }
 
-// The rankings only change on a data sync, and measuring them reads about ten pages.
+// The official rankings only change on a data sync, but the simulated-course
+// trend moves during the day. Five minutes keeps it useful without hammering the API.
 const statsCache = createTtlCache<string, StatsResult>({
-  ttlMs: 6 * 60 * 60_000,
+  ttlMs: 5 * 60_000,
   maxEntries: 1,
   // An answer without the students' part is served once, then measured again.
   shouldKeep: result => result.status === 200 && !result.partial,
@@ -64,17 +65,17 @@ async function latestEditionRows(column: Column, page: Record<string, string>) {
 }
 
 /**
- * Result events of the last `TRENDING_DAYS`, newest first. Null when they cannot
- * be read, so the official numbers are still served.
+ * Result events of the current and previous trending windows, newest first. Null
+ * when they cannot be read, so the official numbers are still served.
  */
 async function recentEvents(now: Date): Promise<DashboardEventRow[] | null> {
-  const since = new Date(now.getTime() - TRENDING_DAYS * 24 * 60 * 60_000).toISOString()
+  const since = new Date(now.getTime() - 2 * TRENDING_DAYS * 24 * 60 * 60_000).toISOString()
   const rows: DashboardEventRow[] = []
   // shortcut: reads at most 30,000 events, so in a busier month the ranking covers fewer
   // days than it says; move the count to an SQL function when a month passes that.
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const result = await supabase.request<DashboardEventRow[]>(`funnel_events?${new URLSearchParams({
-      select: 'event,session_id,course_code',
+      select: 'event,session_id,course_code,created_at',
       event: 'in.(result_view,result_pass,result_gap)',
       course_code: 'not.is.null',
       created_at: `gte.${since}`,
@@ -97,14 +98,27 @@ async function measureStats(): Promise<StatsResult> {
     { order: 'id.asc', limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) }
   )
   const now = new Date()
-  const [catalog, applicants, cutoffs, events] = await Promise.all([
+  const [catalog, applicants, events] = await Promise.all([
     supabase.getCourseCatalog(),
     latestEditionRows('applicants', applicantsPage(0)),
-    latestEditionRows('cut_score', { order: 'cut_score.desc', limit: '10' }),
     recentEvents(now),
   ])
-  const error = catalog.error || applicants.error || cutoffs.error
+  const error = catalog.error || applicants.error
   if (error || !catalog.data) return failed(error || 'Course catalog unavailable')
+
+  // Choose the edition from applicants, then measure the cutoffs of that same
+  // edition. Without that, the home showed applicants from 2025 next to cutoffs
+  // from 2026. If no edition published applicants, fall back to the latest cuts.
+  let cutoffs: Awaited<ReturnType<typeof latestEditionRows>>
+  if (applicants.edition !== null) {
+    const result = await scoreRows('cut_score', applicants.edition, { order: 'cut_score.desc', limit: '10' })
+    cutoffs = result.error || !result.data
+      ? { edition: null, rows: [], error: result.error || 'Incomplete rows' }
+      : { edition: applicants.edition, rows: result.data, error: null }
+  } else {
+    cutoffs = await latestEditionRows('cut_score', { order: 'cut_score.desc', limit: '10' })
+  }
+  if (cutoffs.error) return failed(cutoffs.error)
 
   for (let page = 1; applicants.rows.length === page * PAGE_SIZE; page += 1) {
     if (page === MAX_PAGES || applicants.edition === null) {
@@ -115,7 +129,7 @@ async function measureStats(): Promise<StatsResult> {
     applicants.rows.push(...result.data)
   }
 
-  const trending = events && buildTrending(catalog.data, events, TRENDING_DAYS)
+  const trending = events && buildTrending(catalog.data, events, TRENDING_DAYS, now)
   return {
     status: 200,
     body: buildDashboardStats(catalog.data, applicants, cutoffs, trending, now),

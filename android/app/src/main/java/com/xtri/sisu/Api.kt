@@ -152,18 +152,37 @@ data class DashboardStats(
     @Serializable
     data class Trending(
         val days: Int,
+        val previousDays: Int? = null,
         val students: Int,
         val simulations: Int,
+        val approvalProbability: Double? = null,
         val passRate: Double? = null,
+        val verdicts: Int? = null,
         val courses: List<Course> = emptyList(),
     ) {
         /** [share] is the part of the students who simulated this course, from 0 to 1. */
         @Serializable
-        data class Course(val name: String, val students: Int, val share: Double)
+        data class Course(
+            val name: String,
+            val students: Int,
+            val share: Double,
+            val previousStudents: Int? = null,
+            val delta: Int? = null,
+        )
+
+        val approval: Double? get() = approvalProbability ?: passRate
+        val comparisonDays: Int get() = previousDays ?: days
+        val hasComparison: Boolean get() = previousDays != null || courses.any { it.delta != null }
     }
 
     @Serializable
-    data class Totals(val courses: Int, val institutions: Int, val states: Int, val applications: Int)
+    data class Totals(
+        val courses: Int,
+        val institutions: Int,
+        val states: Int,
+        val applications: Int,
+        val edition: Int? = null,
+    )
 
     /** Every offer with the same course name, summed. */
     @Serializable

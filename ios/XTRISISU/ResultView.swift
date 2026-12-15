@@ -3,12 +3,15 @@ import SwiftUI
 
 struct ResultView: View {
     let code: Int
+    @Binding var path: [Step]
 
     @Environment(Scores.self) private var scores
-    @Environment(\.dismiss) private var dismiss
+    @AppStorage("state") private var state = ""
     @State private var detail: CourseDetail?
     @State private var failed = false
     @State private var editionID: Int?
+    @State private var modalityID: Int?
+    @State private var trackedResult = ""
 
     var body: some View {
         Group {
@@ -27,6 +30,14 @@ struct ResultView: View {
         .screen()
         .navigationBarTitleDisplayMode(.inline)
         .task { if detail == nil { await load() } }
+        .task(id: trackingKey) { track() }
+        .onChange(of: editionID) { _, _ in
+            guard let detail,
+                  let selected = detail.cutScores.first(where: { $0.id == editionID }) else { return }
+            if !selected.modalities.contains(where: { $0.modalityCode != nil && $0.modalityCode == modalityID }) {
+                modalityID = Self.defaultModality(in: selected)?.modalityCode
+            }
+        }
     }
 
     private func load() async {
@@ -34,29 +45,44 @@ struct ResultView: View {
         do {
             let loaded = try await API.course(code: code)
             detail = loaded
-            editionID = loaded.cutScores.map(\.id).max()
-            API.countSimulation(course: code)
+            let newest = loaded.cutScores.max { $0.id < $1.id }
+            editionID = newest?.id
+            modalityID = Self.defaultModality(in: newest)?.modalityCode
         } catch {
             failed = true
         }
     }
 
+    private static func defaultModality(in edition: YearScores?) -> Modality? {
+        guard let edition else { return nil }
+        return edition.modalities.first { $0.modalityCode == 41 }
+            ?? edition.modalities.first { $0.effectiveCut != nil }
+            ?? edition.modalities.first
+    }
+
     @ViewBuilder
     private func content(_ detail: CourseDetail) -> some View {
         let course = detail.course
-        let editions = detail.cutScores.sorted { $0.id > $1.id }
-        let selected = editions.first { $0.id == editionID }
-        let ampla = selected?.ampla
-        // Weights change between editions, so a cut score is only compared with its own edition's.
-        let weights = detail.weightsHistory?.first { $0.year == selected?.year && ($0.semester ?? 1) == (selected?.semester ?? 1) }
-        let average = scores.average(weights?.pesos.ordered ?? [])
+        let data = resultData(detail)
         // Only the years with two selections need the semester to tell them apart.
         let label = { (edition: YearScores) in
-            editions.filter { $0.year == edition.year }.count > 1 ? "\(edition.year)/\(edition.semester ?? 1)" : String(edition.year)
+            data.editions.filter { $0.year == edition.year }.count > 1
+                ? "\(edition.year)/\(edition.semester ?? 1)" : String(edition.year)
         }
-        let edition = selected.map(label) ?? "–"
-        let issues = average.map { scores.belowMinimum(weights?.minimos, average: $0) } ?? []
-        let verdict = Verdict.of(average: average, cutoff: ampla?.cut, belowMinimum: issues)
+        let edition = data.selected.map(label) ?? "–"
+        // Ampla first, then the quota codes in their SISU order.
+        let pickable = (data.selected?.modalities ?? [])
+            .filter { $0.modalityCode != nil }
+            .sorted { a, b in
+                if a.modalityCode == b.modalityCode { return a.modalityName < b.modalityName }
+                if a.modalityCode == 41 { return true }
+                if b.modalityCode == 41 { return false }
+                return (a.modalityCode ?? 0) < (b.modalityCode ?? 0)
+            }
+        let modality = data.modality
+        let partials = (modality?.partialScores ?? modality?.reference?.partialScores ?? [])
+            .filter { $0.score > 0 }
+            .sorted { $0.dayNumber < $1.dayNumber }
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
@@ -69,17 +95,33 @@ struct ResultView: View {
                     Tags([course.schedule, course.degree]).padding(.top, 2)
                 }
 
-                VerdictCard(verdict: verdict, edition: edition,
-                            average: average?.score ?? "–", cutoff: ampla?.cut?.score ?? "–")
+                if pickable.count > 1 {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text("Modalidade de concorrência")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.inkSoft)
+                        ChipPicker(label: "Modalidade de concorrência",
+                                   options: pickable.map { (value: $0.modalityCode, title: $0.shortName) },
+                                   selection: Binding(get: { modality?.modalityCode }, set: { modalityID = $0 }))
+                    }
+                }
+
+                VerdictCard(verdict: data.verdict, edition: edition,
+                            modalityName: modality?.shortName ?? "ampla concorrência",
+                            average: data.average?.score ?? "–", cutoff: data.cutoff?.score ?? "–")
+
+                ReferenceNote(reference: modality?.reference,
+                              modalityName: modality?.shortName ?? "ampla concorrência",
+                              edition: edition)
 
                 FollowCourseButton(code: code)
 
-                if editions.count > 1 {
-                    ChipPicker(label: "Edição do SISU", options: editions.map { (Int?.some($0.id), label($0)) },
+                if data.editions.count > 1 {
+                    ChipPicker(label: "Edição do SISU", options: data.editions.map { (Int?.some($0.id), label($0)) },
                                selection: $editionID)
                 }
 
-                if let weights {
+                if let weights = data.weights {
                     Text("Como calculamos sua média").font(.headline).padding(.top, Space.s)
                     VStack(spacing: 0) {
                         ForEach(Scores.subjects.indices, id: \.self) { index in
@@ -103,7 +145,7 @@ struct ResultView: View {
                     .card(padding: 0)
                 }
 
-                if let modalities = selected?.modalities, !modalities.isEmpty {
+                if let modalities = data.selected?.modalities, !modalities.isEmpty {
                     Text("Todas as modalidades em \(edition)").font(.headline).padding(.top, Space.s)
                     VStack(spacing: 0) {
                         ForEach(Array(modalities.enumerated()), id: \.element.id) { index, modality in
@@ -114,12 +156,17 @@ struct ResultView: View {
                                     if let vacancies = modality.vacancies {
                                         Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(Theme.inkSoft)
                                     }
+                                    if let code = modality.modalityCode, code == data.modality?.modalityCode {
+                                        Text("Sua modalidade").font(.caption2.weight(.semibold)).foregroundStyle(Theme.accentEdge)
+                                    }
                                 }
                                 Spacer(minLength: 0)
                                 VStack(alignment: .trailing, spacing: Space.xs) {
-                                    Text(modality.cut?.score ?? "–").font(.headline.monospacedDigit())
+                                    Text(modality.effectiveCut?.score ?? "–").font(.headline.monospacedDigit())
                                     // Under a minimum the student is out of every modality, so no green badge.
-                                    if let average, let cut = modality.cut, issues.isEmpty { DifferenceBadge(difference: average - cut) }
+                                    if let average = data.average, let cut = modality.effectiveCut, data.issues.isEmpty {
+                                        DifferenceBadge(difference: Scores.rounded2(average - cut))
+                                    }
                                 }
                             }
                             .padding(.vertical, Space.m)
@@ -129,8 +176,8 @@ struct ResultView: View {
                     .card(padding: 0)
                 }
 
-                if let partials = ampla?.partialScores?.filter({ $0.score > 0 }), partials.count > 1 {
-                    Text("Parciais da ampla concorrência").font(.headline).padding(.top, Space.s)
+                if partials.count > 1 {
+                    Text("Parciais · \(modality?.shortName ?? "ampla concorrência")").font(.headline).padding(.top, Space.s)
                     Chart(partials) {
                         LineMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
                         PointMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
@@ -150,7 +197,74 @@ struct ResultView: View {
             }
             .padding(Space.l)
         }
-        .bottomBar { Button("Simular outro curso") { dismiss() } }
+        .bottomBar { Button("Simular outro curso") { simulateAnother() } }
+    }
+
+    /// Returns to the course list, the screen the button promises, instead of the previous
+    /// screen (which may be the home ranking). Missing steps are filled first.
+    private func simulateAnother() {
+        if !scores.complete {
+            path = [.scores]
+        } else if state.isEmpty {
+            path = [.state]
+        } else {
+            path = [.course]
+        }
+    }
+
+    private struct ResultData {
+        let editions: [YearScores]
+        let selected: YearScores?
+        let modality: Modality?
+        let weights: WeightSet?
+        let average: Double?
+        let issues: [String]
+        let verdict: Verdict
+        let cutoff: Double?
+    }
+
+    private func resultData(_ detail: CourseDetail) -> ResultData {
+        let editions = detail.cutScores.sorted { $0.id > $1.id }
+        let selected = editions.first { $0.id == editionID } ?? editions.first
+        let modalities = selected?.modalities ?? []
+        let exact = modalityID.flatMap { id in modalities.first { $0.modalityCode == id } }
+        let modality = exact
+            ?? modalities.first { $0.modalityCode == 41 }
+            ?? modalities.first { $0.effectiveCut != nil }
+            ?? modalities.first
+        // Weights change between editions, so a cut score is only compared with its own edition's.
+        let weights = detail.weightsHistory?.first {
+            $0.year == selected?.year && ($0.semester ?? 1) == (selected?.semester ?? 1)
+        }
+        let average = scores.average(weights?.pesos.ordered ?? [])
+        let issues = average.map { scores.belowMinimum(weights?.minimos, average: $0) } ?? []
+        let cutoff = modality?.effectiveCut
+        let verdict = Verdict.of(average: average, cutoff: cutoff, belowMinimum: issues)
+        return ResultData(editions: editions, selected: selected, modality: modality, weights: weights,
+                          average: average, issues: issues, verdict: verdict, cutoff: cutoff)
+    }
+
+    /// Like the site: one result per course and sign, only once the gap exists.
+    private var trackingKey: String {
+        guard let detail else { return "" }
+        let data = resultData(detail)
+        guard let average = data.average, let cutoff = data.cutoff else { return "" }
+        let gap = Scores.rounded2(average - cutoff)
+        return "\(code):\(gap >= 0 ? "pass" : "gap")"
+    }
+
+    private func track() {
+        guard let detail else { return }
+        let data = resultData(detail)
+        guard let average = data.average, let cutoff = data.cutoff else {
+            trackedResult = ""
+            return
+        }
+        let gap = Scores.rounded2(average - cutoff)
+        let key = "\(code):\(gap >= 0 ? "pass" : "gap")"
+        guard trackedResult != key else { return }
+        trackedResult = key
+        API.trackResult(course: code, gap: gap)
     }
 }
 
@@ -158,6 +272,7 @@ struct ResultView: View {
 struct VerdictCard: View {
     let verdict: Verdict
     let edition: String
+    let modalityName: String
     let average: String
     let cutoff: String
 
@@ -165,32 +280,36 @@ struct VerdictCard: View {
         let look: (mood: Mood, title: String, text: String, colors: [Color]) = switch verdict {
         case .above(let points):
             (.happy, "Você passaria!",
-             "Sua média ficou \(points.score) acima do corte da ampla concorrência de \(edition).",
-             [Theme.greenEdge, Theme.greenDeep])
+             "Sua média ficou \(points.score) acima do corte de \(modalityName) em \(edition).",
+             Theme.greenGradient)
         case .below(let points):
             (.sad, "Ainda não deu",
-             "Faltaram \(points.score) pontos para o corte da ampla concorrência de \(edition). Bora simular outro curso?",
-             [Theme.redEdge, Theme.redDeep])
+             "Faltaram \(points.score) pontos para o corte de \(modalityName) em \(edition). Bora simular outro curso?",
+             Theme.redGradient)
         case .belowMinimum(let subjects):
             (.sad, "Abaixo da nota mínima",
              "Este curso exige uma nota mínima que você não atingiu em: \(subjects.joined(separator: ", ")).",
-             [Theme.redEdge, Theme.redDeep])
+             Theme.redGradient)
         case .noCutoff:
             (.thinking, "Sem nota de corte",
-             "Não há nota de corte da ampla concorrência em \(edition) para comparar.",
-             [Color(white: 0.32), Theme.ink])
+             "Não há nota de corte de \(modalityName) em \(edition) para comparar.",
+             Theme.neutralGradient)
         case .noAverage:
             (.thinking, "Sem pesos nesta edição",
              "Os pesos de \(edition) não estão disponíveis, então não dá para calcular sua média.",
-             [Color(white: 0.32), Theme.ink])
+             Theme.neutralGradient)
         }
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(alignment: .top, spacing: Space.m) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(look.title).font(.display)
-                    Text(look.text).font(.subheadline)
+                    Text(look.title)
+                        .font(.display)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(look.text)
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 MascotFace(size: 80, mood: look.mood, fill: .white.opacity(0.2))
             }
             .accessibilityElement(children: .combine)
@@ -216,5 +335,34 @@ struct VerdictCard: View {
         .padding(.vertical, Space.m)
         .background(.white.opacity(0.16), in: .rect(cornerRadius: Radius.control))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where the selected cut score comes from: partial or final, when it was captured, and
+/// whether it has been checked. A historical edition is never shown as today's cutoff.
+struct ReferenceNote: View {
+    let reference: Reference?
+    let modalityName: String
+    let edition: String
+
+    private var icon: String {
+        switch reference?.referenceType {
+        case .partial: "clock.arrow.circlepath"
+        case .final: "checkmark.seal"
+        case .historical: "calendar"
+        case nil: "questionmark.circle"
+        }
+    }
+
+    var body: some View {
+        let text = if let reference {
+            reference.provenance(edition: edition)
+        } else {
+            "Sem nota de corte de referência para \(modalityName) em \(edition)."
+        }
+        Label(text, systemImage: icon)
+            .font(.caption)
+            .foregroundStyle(Theme.inkSoft)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

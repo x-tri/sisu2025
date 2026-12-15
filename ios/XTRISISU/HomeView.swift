@@ -1,5 +1,13 @@
 import SwiftUI
 
+private func trendDeltaLabel(_ delta: Int) -> String {
+    delta > 0 ? "▲ \(delta)" : delta < 0 ? "▼ \(abs(delta))" : "—"
+}
+
+private func trendDeltaAccessibility(_ delta: Int) -> String {
+    delta > 0 ? "subiu \(delta) alunos" : delta < 0 ? "caiu \(abs(delta)) alunos" : "estável"
+}
+
 /// The entry screen: what students are simulating, the SISU in numbers, then the way into the simulator.
 struct HomeView: View {
     @Environment(Scores.self) private var scores
@@ -17,18 +25,23 @@ struct HomeView: View {
                 let trending = stats?.trending.flatMap { $0.courses.count >= 3 ? $0 : nil }
                 Hero(trending: trending, grown: grown)
                 if let trending {
-                    if let rate = trending.passRate { PassRate(rate: rate, days: trending.days, grown: grown) }
+                    if let rate = trending.approval {
+                        PassRate(rate: rate, days: trending.days, verdicts: trending.verdicts, grown: grown)
+                    }
                     if trending.courses.count > 3 { AlsoTrending(courses: Array(trending.courses.dropFirst(3))) }
                 }
 
-                SectionHeader(title: "SISU em números", caption: "Dados oficiais da ampla concorrência")
+                SectionHeader(
+                    title: "SISU em números",
+                    caption: stats?.totals.edition.map { "Ampla concorrência · SISU \($0)" } ?? "Ampla concorrência"
+                )
                     .padding(.top, Space.s)
                 // Side by side, or one per line at the accessibility text sizes.
                 let tiles = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: Space.s)) : AnyLayout(HStackLayout(spacing: Space.s))
                 tiles {
                     tile(stats?.totals.applications, compact: true,
-                         stats?.mostChosen.edition.map { "inscrições em \($0)" } ?? "inscrições")
+                         stats?.totals.edition.map { "inscrições em \($0)" } ?? "inscrições")
                     tile(stats?.totals.courses, "cursos")
                     tile(stats?.totals.institutions, "instituições")
                 }
@@ -193,7 +206,9 @@ private struct Hero: View {
                 // Centered like the podium below it; left-aligned, the title left a hole on its right.
                 VStack(spacing: Space.l) {
                     VStack(spacing: Space.xs) {
-                        Text("Em alta · últimos \(trending.days) dias")
+                        Text(trending.hasComparison
+                            ? "Em alta · \(trending.days) dias vs. \(trending.comparisonDays) anteriores"
+                            : "Em alta · últimos \(trending.days) dias")
                             .font(.caption.weight(.bold))
                             .textCase(.uppercase)
                             .opacity(0.75)
@@ -222,7 +237,7 @@ private struct Hero: View {
                         }
                         .accessibilityHidden(true)  // each step already says its course and share
                     }
-                    Text("\(trending.students.grouped) alunos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte deles que simulou cada curso.")
+                    Text("\(trending.students.grouped) alunos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte deles que simulou cada curso." + (trending.hasComparison ? " A ordem usa a variação contra os \(trending.comparisonDays) dias anteriores." : ""))
                         .font(.caption)
                         .multilineTextAlignment(.center)
                         .opacity(0.8)
@@ -284,11 +299,16 @@ private struct PodiumColumn: View {
                 .overlay {
                     Text("\(rank)")
                         .font(.figure)
-                        .foregroundStyle(rank == 1 ? Theme.ink : .white)
+                        .foregroundStyle(rank == 1 ? Theme.onMedal : .white)
                         .opacity(grown ? 1 : 0)
                 }
             if labeled {
                 Text(course.share.percent).font(.title3.weight(.heavy).monospacedDigit()).padding(.top, Space.s)
+                if let delta = course.delta {
+                    Text(trendDeltaLabel(delta))
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .opacity(0.85)
+                }
                 Text(course.name)
                     .font(.caption.weight(.semibold))
                     .multilineTextAlignment(.center)
@@ -298,7 +318,7 @@ private struct PodiumColumn: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(rank)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos")
+        .accessibilityLabel("\(rank)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos\(course.delta.map { ", \(trendDeltaAccessibility($0))" } ?? "")")
     }
 }
 
@@ -306,6 +326,7 @@ private struct PodiumColumn: View {
 private struct PassRate: View {
     let rate: Double
     let days: Int
+    let verdicts: Int?
     let grown: Bool
 
     var body: some View {
@@ -322,8 +343,10 @@ private struct PassRate: View {
             .frame(width: 84, height: 84)
             .padding(6)  // half the stroke, which is drawn outside the frame
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text("das simulações passariam").font(.headline)
-                Text("É a parte das simulações do site que ficou acima da nota de corte nos últimos \(days) dias.")
+                Text("Probabilidade de aprovação").font(.headline)
+                Text(verdicts.map {
+                    "Com base em \($0.grouped) resultados com veredito nos últimos \(days) dias."
+                } ?? "Com base nos resultados com veredito dos últimos \(days) dias.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -350,11 +373,16 @@ private struct AlsoTrending: View {
                         .frame(minWidth: 24)
                     Text(course.name).font(.subheadline.weight(.medium))
                     Spacer(minLength: Space.s)
+                    if let delta = course.delta {
+                        Text(trendDeltaLabel(delta))
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(delta >= 0 ? Theme.green : Theme.inkSoft)
+                    }
                     Text(course.share.percent).font(.subheadline.weight(.heavy).monospacedDigit())
                 }
                 .padding(.vertical, Space.m)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(index + 4)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos")
+                .accessibilityLabel("\(index + 4)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos\(course.delta.map { ", \(trendDeltaAccessibility($0))" } ?? "")")
             }
         }
         .card()
@@ -374,7 +402,7 @@ private struct RankRow: View {
             HStack(spacing: Space.m) {
                 Text("\(row.rank)")
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(row.rank <= 3 ? Theme.ink : Theme.inkSoft)
+                    .foregroundStyle(row.rank <= 3 ? Theme.onMedal : Theme.inkSoft)
                     .frame(width: medal, height: medal)
                     .background(row.rank <= 3 ? Theme.medals[row.rank - 1] : Theme.track, in: .circle)
                 VStack(alignment: .leading, spacing: 2) {

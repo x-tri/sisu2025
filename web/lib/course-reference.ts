@@ -12,6 +12,21 @@ const OFFICIAL_SISU_SOURCE_URL = 'https://sisu.mec.gov.br/vagas'
 const XTRI_DATA_URL = 'https://xtri.online'
 const STALE_AFTER_MS = 36 * 60 * 60 * 1000
 
+export type EditionPhase = 'preparation' | 'inscriptions' | 'partials' | 'final'
+
+/**
+ * Explicit phase of the active edition. `final` is the only phase that tells a
+ * finished edition apart from one still receiving daily partial cuts: without
+ * it, a row that keeps its partial history can never become `final`.
+ */
+export function resolveEditionPhase(): EditionPhase {
+  const configured = process.env.SISU_EDITION_STATE?.trim().toLowerCase()
+  if (configured === 'preparation' || configured === 'inscriptions' || configured === 'partials' || configured === 'final') {
+    return configured
+  }
+  return 'partials'
+}
+
 function isValidReferenceScore(value: unknown): value is number {
   return typeof value === 'number'
     && Number.isFinite(value)
@@ -21,7 +36,8 @@ function isValidReferenceScore(value: unknown): value is number {
 
 function getReferenceType(
   score: CutScore,
-  activeEdition: number | null
+  activeEdition: number | null,
+  phase: EditionPhase = 'partials',
 ): ReferenceType | null {
   const hasValidPartial = (score.partial_scores || []).some(partial => (
     Number.isFinite(Number(partial.day)) && isValidReferenceScore(partial.score)
@@ -33,6 +49,12 @@ function getReferenceType(
 
   if (score.year !== activeEdition) {
     return 'historical'
+  }
+
+  // Once the edition is declared final, the published cut score wins over the
+  // partial history that stays in the row for the evolution chart.
+  if (phase === 'final' && hasValidFinal) {
+    return 'final'
   }
 
   if (hasValidPartial) {
@@ -85,9 +107,10 @@ export function buildCourseReference(
   score: CutScore,
   weights: CourseWeights | null = null,
   now: Date = new Date(),
-  activeEdition: number | null = resolveActiveEdition(score, now)
+  activeEdition: number | null = resolveActiveEdition(score, now),
+  phase: EditionPhase = resolveEditionPhase(),
 ): CourseReference | null {
-  const referenceType = getReferenceType(score, activeEdition)
+  const referenceType = getReferenceType(score, activeEdition, phase)
   if (!referenceType) {
     return null
   }

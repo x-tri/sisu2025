@@ -14,7 +14,7 @@ O QUE VOCÊ VÊ
 - Os cursos com mais inscrições, as ofertas mais disputadas e as maiores notas de corte.
 
 SEUS DADOS
-As notas ficam salvas só no seu aparelho. O app não pede cadastro, nome, e-mail nem telefone. Para montar o ranking dos cursos mais simulados, registramos de forma anônima qual curso foi simulado, sem as suas notas.
+As notas ficam salvas só no seu aparelho. O app não pede cadastro, nome, e-mail nem telefone. Para montar o ranking dos cursos mais simulados, registramos de forma anônima qual curso foi simulado, se o resultado ficou acima ou abaixo do corte e a diferença em pontos, sem as suas notas. Se você ativar os avisos, o aparelho recebe notificações sobre os cursos que escolher acompanhar; você pode desligar quando quiser.
 
 AVISO
 O resultado é uma simulação feita com as notas de corte de edições anteriores, não uma garantia de vaga. O Passei no SISU é um aplicativo independente da XTRI, sem vínculo com o MEC nem com o Governo Federal. Fonte dos dados: sisu.mec.gov.br.

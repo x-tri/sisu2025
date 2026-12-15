@@ -1,42 +1,65 @@
 import SwiftUI
+import UIKit
 
 // The app's visual language in one place: screens use these names, never loose values.
 // The colors are the site's (web/app/tokens.css): navy and orange on cream. White cards on the
 // cream page, and a raised edge only on what is pressed.
 
-// shortcut: light palette only (the app forces light mode), add dark colors if students ask.
+// Light and dark use the same names: screens never branch on the color scheme.
 enum Theme {
-    static let background = Color(red: 0.984, green: 0.965, blue: 0.945)  // #fbf6f1
-    static let surface = Color.white
-    static let ink = Color(red: 0.114, green: 0.114, blue: 0.122)         // #1d1d1f
+    private static func rgb(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in rgb(traits.userInterfaceStyle == .dark ? dark : light) })
+    }
+
+    static let background = adaptive(0xfbf6f1, 0x14110f)
+    static let surface = adaptive(0xffffff, 0x211d1a)
+    static let ink = adaptive(0x1d1d1f, 0xf5efe8)
     /// Supporting text. The system's secondary gray falls short of 4.5:1 on these surfaces.
-    static let inkSoft = Color(red: 0.361, green: 0.329, blue: 0.302)     // #5c544d
+    static let inkSoft = adaptive(0x5c544d, 0xbeb3a8)
     /// Bar tracks, chips at rest and disabled fills.
-    static let track = Color(red: 0.937, green: 0.894, blue: 0.855)       // #efe4da
-    static let line = Color(red: 0.878, green: 0.827, blue: 0.776)        // #e0d3c6
+    static let track = adaptive(0xefe4da, 0x342e29)
+    static let line = adaptive(0xe0d3c6, 0x433b34)
+    static let shadow = Color(uiColor: UIColor { traits in
+        UIColor.black.withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.35 : 0.04)
+    })
 
     /// The brand's dark tone: the home hero and whatever is selected among chips.
     static let navy = Color(red: 0.027, green: 0.102, blue: 0.322)        // #071a52
     static let navySoft = Color(red: 0.086, green: 0.208, blue: 0.541)
+    /// Navy used as a foreground on surfaces: lighter in dark mode so icons stay visible.
+    static let navyInk = adaptive(0x071a52, 0x9bb8ff)
 
     // The accent marks what to press and what is picked. Text on `accent` is navy, as on the
     // site (5:1; white reaches only 3.2:1). Its edge carries small text on the soft tone (4.5:1).
     static let accent = Color(red: 0.992, green: 0.329, blue: 0.188)      // #fd5430
-    static let accentEdge = Color(red: 0.722, green: 0.208, blue: 0.094)  // #b83518
-    static let accentSoft = Color(red: 0.992, green: 0.902, blue: 0.867)
+    static let accentEdge = adaptive(0xb83518, 0xff8f70)
+    /// The darker edge the main button sinks into; it must stay dark in both schemes.
+    static let accentDeep = Color(red: 0.722, green: 0.208, blue: 0.094)  // #b83518
+    static let accentSoft = adaptive(0xfde6dd, 0x3a1f16)
 
     // Green only ever means "above the cut score", and red "below" it.
     static let green = Color(red: 0.27, green: 0.64, blue: 0.01)
-    static let greenEdge = Color(red: 0.20, green: 0.48, blue: 0)
+    static let greenEdge = adaptive(0x337a00, 0x7fce4a)
     static let greenDeep = Color(red: 0.07, green: 0.27, blue: 0.10)
     static let red = Color(red: 0.92, green: 0.17, blue: 0.17)
-    static let redEdge = Color(red: 0.72, green: 0.11, blue: 0.11)
+    static let redEdge = adaptive(0xb81c1c, 0xff8a8a)
     static let redDeep = Color(red: 0.48, green: 0.07, blue: 0.09)
+    /// Verdict cards keep white text, so their gradients stay dark in both schemes.
+    static let greenGradient = [Color(red: 0.20, green: 0.48, blue: 0), greenDeep]
+    static let redGradient = [Color(red: 0.72, green: 0.11, blue: 0.11), redDeep]
+    static let neutralGradient = [Color(white: 0.36), Color(white: 0.22)]
 
     // The podium; all light enough for dark digits.
     static let medals = [
         Color(red: 1, green: 0.80, blue: 0.20), Color(white: 0.82), Color(red: 0.90, green: 0.62, blue: 0.40),
     ]
+    static let onMedal = Color(red: 0.114, green: 0.114, blue: 0.122)
 }
 
 enum Space {
@@ -80,7 +103,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(shape.fill(enabled ? Theme.accent : Theme.track))
             .offset(y: configuration.isPressed ? 4 : 0)
-            .background(shape.fill(enabled ? Theme.accentEdge : Theme.line).offset(y: 4))
+            .background(shape.fill(enabled ? Theme.accentDeep : Theme.line).offset(y: 4))
             .padding(.bottom, 4)
             .animation(Motion.press, value: configuration.isPressed)
     }
@@ -121,7 +144,7 @@ extension View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surface, in: .rect(cornerRadius: Radius.card))
-            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+            .shadow(color: Theme.shadow, radius: 6, y: 2)
     }
 
     /// A raised option the student picks among others, with a thicker bottom edge.

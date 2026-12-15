@@ -12,7 +12,25 @@ struct XTRISISUApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var scores = Scores()
     @State private var push = Push.shared
-    @State private var path: [Step] = []
+    @State private var path: [Step] = XTRISISUApp.initialPath
+
+    /// Debug builds can start on a screen: XTRI_DEBUG_PATH=course|state|scores|result:8349.
+    private static var initialPath: [Step] {
+        #if DEBUG
+        if let raw = ProcessInfo.processInfo.environment["XTRI_DEBUG_PATH"] {
+            switch raw {
+            case "scores": return [.scores]
+            case "state": return [.state]
+            case "course": return [.course]
+            default:
+                if raw.hasPrefix("result:"), let code = Int(raw.dropFirst("result:".count)) {
+                    return [.result(code: code)]
+                }
+            }
+        }
+        #endif
+        return []
+    }
 
     init() {
         #if DEBUG
@@ -30,7 +48,7 @@ struct XTRISISUApp: App {
                         case .scores: ScoresStep()
                         case .state: StateStep()
                         case .course: CourseStep()
-                        case .result(let code): ResultView(code: code)
+                        case .result(let code): ResultView(code: code, path: $path)
                         }
                     }
             }
@@ -40,14 +58,14 @@ struct XTRISISUApp: App {
                 if phase == .active { Task { await push.refresh() } }
             }
             // A tapped notification about a course opens its result over the home.
-            .onChange(of: push.opened) { _, code in
+            // initial: true also handles a cold start from a notification, before the view appeared.
+            .onChange(of: push.opened, initial: true) { _, code in
                 guard let code else { return }
                 path = [.result(code: code)]
                 push.opened = nil
             }
             .fontDesign(.rounded)
             .tint(Theme.accent)
-            .preferredColorScheme(.light)
         }
     }
 }
@@ -56,6 +74,7 @@ struct ScoresStep: View {
     @Environment(Scores.self) private var scores
     @FocusState private var focus: Int?
     private static let icons = ["pencil.line", "text.bubble.fill", "globe.americas.fill", "leaf.fill", "function"]
+    private static let brazil = Locale(identifier: "pt_BR")
 
     var body: some View {
         @Bindable var scores = scores
@@ -64,26 +83,33 @@ struct ScoresStep: View {
                 MascotSays(scores.complete
                     ? "Anotado! Sua média simples é \((scores.values.reduce(0, +) / 5).score). Bora ver onde dá para passar?"
                     : "Oi! Me conta: quais foram suas notas no ENEM?")
-                Text("Digite as cinco notas, de 0 a 1000. Elas ficam salvas só neste aparelho.")
+                Text("Digite as cinco notas, de 0 a 1000. Use 0 se você faltou a uma prova. Elas ficam salvas só neste aparelho.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
                 ForEach(Scores.subjects.indices, id: \.self) { index in
                     HStack(spacing: Space.m) {
                         Image(systemName: Self.icons[index])
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.navy)
+                            .foregroundStyle(Theme.navyInk)
                             .frame(width: 36, height: 36)
                             .background(Theme.track, in: .circle)
                             .accessibilityHidden(true)
                         Text(Scores.subjects[index]).font(.headline)
                         // Zero shows as empty so the placeholder appears and typing needs no delete.
                         TextField("0", value: Binding<Double?>(
-                            get: { scores.values[index] == 0 ? nil : scores.values[index] },
+                            get: { scores.filled[index] ? scores.values[index] : nil },
                             set: { value in
-                                let value = value ?? 0
-                                if Scores.isValid(value) { scores.values[index] = value }
+                                guard let value else {
+                                    scores.values[index] = 0
+                                    scores.filled[index] = false
+                                    return
+                                }
+                                if Scores.isValid(value) {
+                                    scores.values[index] = value
+                                    scores.filled[index] = true
+                                }
                             }
-                        ), format: .number)
+                        ), format: .number.locale(Self.brazil))
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .font(.figure)

@@ -59,6 +59,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private fun trendDeltaLabel(delta: Int): String = when {
+    delta > 0 -> "▲ $delta"
+    delta < 0 -> "▼ ${-delta}"
+    else -> "—"
+}
+
+private fun trendDeltaAccessibility(delta: Int): String = when {
+    delta > 0 -> "subiu $delta alunos"
+    delta < 0 -> "caiu ${-delta} alunos"
+    else -> "estável"
+}
+
 /** The entry screen: what students are simulating, the SISU in numbers, then the way into the simulator. */
 @Composable
 fun HomeScreen(scores: Scores, onSimulate: () -> Unit, onOpen: (Int) -> Unit) {
@@ -82,14 +94,18 @@ fun HomeScreen(scores: Scores, onSimulate: () -> Unit, onOpen: (Int) -> Unit) {
             val trending = stats?.trending?.takeIf { it.courses.size >= 3 }
             Hero(trending, grown)
             if (trending != null) {
-                trending.passRate?.let { PassRate(it, trending.days, grown) }
+                trending.approval?.let { PassRate(it, trending.days, trending.verdicts, grown) }
                 if (trending.courses.size > 3) AlsoTrending(trending.courses.drop(3))
             }
 
-            SectionHeader("SISU em números", "Dados oficiais da ampla concorrência", Modifier.padding(top = Space.s))
+            SectionHeader(
+                "SISU em números",
+                stats?.totals?.edition?.let { "Ampla concorrência · SISU $it" } ?: "Ampla concorrência",
+                Modifier.padding(top = Space.s),
+            )
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 val s = stats
-                Tile(s?.totals?.applications, s?.mostChosen?.edition?.let { "inscrições em $it" } ?: "inscrições", compact = true, grown = grown)
+                Tile(s?.totals?.applications, s?.totals?.edition?.let { "inscrições em $it" } ?: "inscrições", compact = true, grown = grown)
                 Tile(s?.totals?.courses, "cursos", grown = grown)
                 Tile(s?.totals?.institutions, "instituições", grown = grown)
             }
@@ -270,7 +286,12 @@ private fun Hero(trending: DashboardStats.Trending?, grown: Float) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {
-                    Text("EM ALTA · ÚLTIMOS ${trending.days} DIAS", style = Type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = 0.75f))
+                    Text(
+                        if (trending.hasComparison) "EM ALTA · ${trending.days} DIAS VS. ${trending.comparisonDays} ANTERIORES"
+                        else "EM ALTA · ÚLTIMOS ${trending.days} DIAS",
+                        style = Type.caption.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
                     Text("O que a galera está simulando", style = Type.display, color = Color.White, textAlign = TextAlign.Center)
                 }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -279,7 +300,8 @@ private fun Hero(trending: DashboardStats.Trending?, grown: Float) {
                     PodiumColumn(3, trending.courses[2], 48.dp, grown)
                 }
                 Text(
-                    "${Format.grouped(trending.students)} alunos fizeram ${Format.grouped(trending.simulations)} simulações. A porcentagem é a parte deles que simulou cada curso.",
+                    "${Format.grouped(trending.students)} alunos fizeram ${Format.grouped(trending.simulations)} simulações. A porcentagem é a parte deles que simulou cada curso." +
+                        (if (trending.hasComparison) " A ordem usa a variação contra os ${trending.comparisonDays} dias anteriores." else ""),
                     style = Type.caption,
                     color = Color.White.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center,
@@ -316,7 +338,8 @@ private fun HeroMascot(modifier: Modifier) {
 private fun androidx.compose.foundation.layout.RowScope.PodiumColumn(rank: Int, course: DashboardStats.Trending.Course, height: Dp, grown: Float) {
     Column(
         Modifier.weight(1f).semantics(mergeDescendants = true) {
-            contentDescription = "${rank}º lugar: ${course.name}, simulado por ${Format.percent(course.share)} dos alunos"
+            contentDescription = "${rank}º lugar: ${course.name}, simulado por ${Format.percent(course.share)} dos alunos" +
+                (course.delta?.let { ", ${trendDeltaAccessibility(it)}" } ?: "")
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -334,6 +357,9 @@ private fun androidx.compose.foundation.layout.RowScope.PodiumColumn(rank: Int, 
             if (grown > 0.5f) Text("$rank", style = Type.figure, color = if (rank == 1) Palette.ink else Color.White)
         }
         Text(Format.percent(course.share), style = Type.headline.copy(fontWeight = FontWeight.Black), color = Color.White, modifier = Modifier.padding(top = Space.s))
+        course.delta?.let {
+            Text(trendDeltaLabel(it), style = Type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = 0.85f))
+        }
         Text(
             course.name,
             style = Type.caption.copy(fontWeight = FontWeight.SemiBold),
@@ -348,7 +374,7 @@ private fun androidx.compose.foundation.layout.RowScope.PodiumColumn(rank: Int, 
 
 /** How the simulations are going: a ring with the part that would pass. */
 @Composable
-private fun PassRate(rate: Double, days: Int, grown: Float) {
+private fun PassRate(rate: Double, days: Int, verdicts: Int?, grown: Float) {
     Row(
         Modifier.card().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -364,8 +390,13 @@ private fun PassRate(rate: Double, days: Int, grown: Float) {
             Text(Format.percent(rate), style = Type.headline.copy(fontWeight = FontWeight.Black), color = Palette.ink)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text("das simulações passariam", style = Type.headline, color = Palette.ink)
-            Text("É a parte das simulações do site que ficou acima da nota de corte nos últimos $days dias.", style = Type.subheadline, color = Palette.inkSoft)
+            Text("Probabilidade de aprovação", style = Type.headline, color = Palette.ink)
+            Text(
+                verdicts?.let { "Com base em ${Format.grouped(it)} resultados com veredito nos últimos $days dias." }
+                    ?: "Com base nos resultados com veredito dos últimos $days dias.",
+                style = Type.subheadline,
+                color = Palette.inkSoft,
+            )
         }
     }
 }
@@ -379,13 +410,17 @@ private fun AlsoTrending(courses: List<DashboardStats.Trending.Course>) {
             if (i > 0) HorizontalDivider(color = Palette.track)
             Row(
                 Modifier.padding(vertical = Space.m).semantics(mergeDescendants = true) {
-                    contentDescription = "${i + 4}º lugar: ${course.name}, simulado por ${Format.percent(course.share)} dos alunos"
+                    contentDescription = "${i + 4}º lugar: ${course.name}, simulado por ${Format.percent(course.share)} dos alunos" +
+                        (course.delta?.let { ", ${trendDeltaAccessibility(it)}" } ?: "")
                 },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 Text("${i + 4}", style = Type.subheadline.copy(fontWeight = FontWeight.Bold), color = Palette.inkSoft, modifier = Modifier.widthIn(min = 24.dp))
                 Text(course.name, style = Type.subheadline.copy(fontWeight = FontWeight.Medium), color = Palette.ink, modifier = Modifier.weight(1f))
+                course.delta?.let {
+                    Text(trendDeltaLabel(it), style = Type.caption.copy(fontWeight = FontWeight.Bold), color = if (it >= 0) Palette.green else Palette.inkSoft)
+                }
                 Text(Format.percent(course.share), style = Type.subheadline.copy(fontWeight = FontWeight.Black), color = Palette.ink)
             }
         }
