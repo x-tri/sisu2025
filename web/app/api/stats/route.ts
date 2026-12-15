@@ -74,7 +74,7 @@ async function recentEvents(now: Date): Promise<DashboardEventRow[] | null> {
   // days than it says; move the count to an SQL function when a month passes that.
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const result = await supabase.request<DashboardEventRow[]>(`funnel_events?${new URLSearchParams({
-      select: 'event,session_id,course_code',
+      select: 'event,session_id,course_code,created_at',
       event: 'in.(result_view,result_pass,result_gap)',
       course_code: 'not.is.null',
       created_at: `gte.${since}`,
@@ -115,7 +115,7 @@ async function measureStats(): Promise<StatsResult> {
     applicants.rows.push(...result.data)
   }
 
-  const trending = events && buildTrending(catalog.data, events, TRENDING_DAYS)
+  const trending = events && buildTrending(catalog.data, events, TRENDING_DAYS, now)
   return {
     status: 200,
     body: buildDashboardStats(catalog.data, applicants, cutoffs, trending, now),

@@ -120,7 +120,8 @@ struct Reference: Decodable {
 
 /// The home dashboard: what students simulated, then the SISU's rankings in ampla concorrência.
 struct DashboardStats: Decodable {
-    /// What students simulated on the site and in the app over the last `days`.
+    /// What was simulated on the site and in the app over the last `days`, the part of the
+    /// 30-day window the events really cover. `students` counts sessions (a tab, a launch), not people.
     struct Trending: Decodable {
         struct Course: Decodable, Identifiable {
             let name: String

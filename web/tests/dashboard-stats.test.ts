@@ -80,6 +80,7 @@ test('conta um aluno por curso simulado e mede quantas simulações passariam', 
 
   assert.deepEqual(buildTrending(catalog, events, 30), {
     days: 30,
+    since: null,
     students: 40,
     simulations: 51,
     passRate: 0.25,
@@ -90,4 +91,26 @@ test('conta um aluno por curso simulado e mede quantas simulações passariam', 
   })
   // Poucos alunos não fazem um ranking.
   assert.equal(buildTrending(catalog, events.slice(0, 29), 30), null)
+})
+
+test('conta só os dias que os eventos cobrem de fato, até o limite da janela', () => {
+  const catalog = [course(1, 'Medicina', 'Universidade Federal de Minas Gerais', 'MG')]
+  const now = new Date('2026-12-15T08:07:00Z')
+  const at = (student: number, createdAt: string) => (
+    { event: 'result_view', session_id: `aluno-${student}`, course_code: 10, created_at: createdAt }
+  )
+  // Os eventos começaram em 06/12: a janela de 30 dias cobre só do dia 6 ao dia 15.
+  const young = Array.from({ length: 30 }, (_, student) => at(student, '2026-12-10T12:00:00Z'))
+  young.push(at(30, '2026-12-06T00:47:10Z'))
+  const trending = buildTrending(catalog, young, 30, now)
+  assert.equal(trending?.days, 10)
+  assert.equal(trending?.since, '2026-12-06T00:47:10.000Z')
+
+  // Com mais de 30 dias de dados, fica no limite da janela.
+  const old = Array.from({ length: 30 }, (_, student) => at(student, '2026-11-15T09:00:00Z'))
+  assert.equal(buildTrending(catalog, old, 30, now)?.days, 30)
+
+  // Tudo nas últimas horas conta como um dia.
+  const today = Array.from({ length: 30 }, (_, student) => at(student, '2026-12-15T07:00:00Z'))
+  assert.equal(buildTrending(catalog, today, 30, now)?.days, 1)
 })
