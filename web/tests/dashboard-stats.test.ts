@@ -40,7 +40,7 @@ test('monta os rankings do dashboard a partir das linhas de ampla concorrência'
     new Date('2026-12-13T12:00:00Z'),
   )
 
-  assert.deepEqual(stats.totals, { courses: 4, institutions: 2, states: 2, applications: 270 })
+  assert.deepEqual(stats.totals, { edition: null, courses: 4, institutions: 2, states: 2, applications: 270 })
   assert.deepEqual(stats.mostChosen, {
     edition: 2025,
     courses: [
@@ -113,4 +113,21 @@ test('conta só os dias que os eventos cobrem de fato, até o limite da janela',
   // Tudo nas últimas horas conta como um dia.
   const today = Array.from({ length: 30 }, (_, student) => at(student, '2026-12-15T07:00:00Z'))
   assert.equal(buildTrending(catalog, today, 30, now)?.days, 1)
+})
+
+test('conta cursos, instituições e estados só das ofertas da edição atual', () => {
+  const catalog = [
+    course(1, 'Medicina', 'Universidade Federal de Minas Gerais', 'MG'),
+    course(2, 'Medicina', 'Universidade Federal do Rio de Janeiro', 'RJ'),
+    course(3, 'Direito', 'Universidade Federal de Minas Gerais', 'MG'), // só em edições antigas
+  ]
+  const stats = buildDashboardStats(
+    catalog,
+    { edition: 2025, rows: [{ course_id: 1, applicants: 100, vacancies: 10 }] },
+    { edition: 2026, rows: [] },
+    null,
+    new Date('2026-12-15T12:00:00Z'),
+    [1, 2, 2, 99], // repetida e fora do catálogo não contam
+  )
+  assert.deepEqual(stats.totals, { edition: 2026, courses: 2, institutions: 2, states: 2, applications: 100 })
 })
