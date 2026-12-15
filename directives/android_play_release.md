@@ -10,7 +10,7 @@
 - App Content concluído (11/11 tarefas): privacidade, acesso, anúncios, classificação IARC, público-alvo, segurança dos dados, Advertising ID, governamental, financeiro e saúde. App Content e ficha da loja enviados juntos para revisão em 2026-12-15 (13 mudanças).
 - Ficha preenchida: descrições pt-BR, ícone 512×512, feature graphic 1024×500 e 5 capturas Android 1080×2400 em `android/play/`. O texto da ficha está em `android/play/store-listing-pt-BR.md`.
 - Faixa **Closed testing - Alpha** ativa com a release `1 (1.1)` **em revisão**, somente com o `versionCode 2`, 1 país/região (Brasil) e a lista de e-mails `Testadores XTRI SISU 2026`. Dos 16 e-mails enviados, a Play rejeitou 2; restaram 14 válidos.
-- A política de privacidade em `web/app/politica-de-privacidade/page.tsx` foi atualizada para incluir Android/FCM no repositório (commit `23fedd9`), mas ainda **não foi publicada** em produção: a sessão do Coolify expirou e o Redeploy precisa ser feito após novo login.
+- A política de privacidade em `web/app/politica-de-privacidade/page.tsx` foi atualizada para incluir Android/FCM no repositório (commit `23fedd9`) e publicada em produção em 2026-12-15 via Redeploy do `sisu-frontend` no Coolify (commit `4f6ddc4`). `https://xtrisisu.com/politica-de-privacidade` já mostra “iPhone e Android”, Firebase Cloud Messaging e a data 15/12/2026.
 - Paridade com iOS 1.1 ainda não foi portada; o build atual serve para iniciar o teste fechado.
 
 ## Ambiente e build
@@ -76,10 +76,9 @@ Fonte oficial: https://support.google.com/googleplay/android-developer/answer/14
 ### Próximos passos obrigatórios
 
 1. Acompanhar a revisão das 13 mudanças em Publishing overview; quando aprovadas, confirmar que a release `1 (1.1)` da faixa Closed testing - Alpha foi liberada e que os testadores conseguiram aceitar o convite.
-2. Fazer login no Coolify (`https://coolify.xtri.online`) e executar **Redeploy** da aplicação `sisu-frontend` (branch `main`) para publicar a política de privacidade atualizada com Android/FCM.
-3. Confirmar que pelo menos 12 dos 14 testadores válidos se inscreveram e permanecem opt-in por 14 dias.
-4. Ao fim do período, solicitar acesso à produção na Play Console.
-5. Ainda pendente no backend/FCM: aplicar a migração `supabase/migrations/20261215000000_push_devices_android.sql`, configurar `FCM_SERVICE_ACCOUNT` no Coolify e testar uma notificação em aparelho Android real.
+2. Confirmar que pelo menos 12 dos 14 testadores válidos se inscreveram e permanecem opt-in por 14 dias.
+3. Ao fim do período, solicitar acesso à produção na Play Console.
+4. Ainda pendente no backend/FCM: aplicar a migração `supabase/migrations/20261215000000_push_devices_android.sql`, configurar `FCM_SERVICE_ACCOUNT` no Coolify e testar uma notificação em aparelho Android real.
 
 ## FCM / servidor
 
