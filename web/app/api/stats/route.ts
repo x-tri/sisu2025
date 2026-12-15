@@ -8,6 +8,7 @@ import {
   type DashboardStats,
 } from '@/lib/dashboard-stats'
 import { supabase } from '@/lib/supabase'
+import type { CourseSearchItem } from '@/types/course'
 import { createTtlCache } from '@/lib/ttl-cache'
 
 export const dynamic = 'force-dynamic'
@@ -18,16 +19,34 @@ const PAGE_SIZE = 1000
 const MAX_PAGES = 30
 const EDITIONS_TO_PROBE = 6
 const TRENDING_DAYS = 30
-const CACHE_CONTROL = 'public, s-maxage=3600, stale-while-revalidate=86400'
+// The students' numbers must look live, so neither the app nor any proxy keeps a copy.
+const CACHE_CONTROL = 'no-store'
 
-type StatsResult = { status: number; body: DashboardStats | { error: string }; partial?: boolean }
+type StatsResult = { status: number; body: DashboardStats | { error: string } }
+
+/** The official rankings and the course catalog they are named from. */
+type Official = {
+  catalog: CourseSearchItem[]
+  applicants: { edition: number | null; rows: DashboardScoreRow[] }
+  cutoffs: { edition: number | null; rows: DashboardScoreRow[] }
+}
+type OfficialResult = { data: Official; error: null } | { data: null; error: string }
 
 // The rankings only change on a data sync, and measuring them reads about ten pages.
-const statsCache = createTtlCache<string, StatsResult>({
+const officialCache = createTtlCache<string, OfficialResult>({
   ttlMs: 6 * 60 * 60_000,
   maxEntries: 1,
-  // An answer without the students' part is served once, then measured again.
-  shouldKeep: result => result.status === 200 && !result.partial,
+  shouldKeep: result => result.error === null,
+})
+
+// What students simulate is measured again after a few seconds: live, without one read
+// of funnel_events per request when many open the app at once.
+const TRENDING_TTL_MS = 30_000
+const trendingCache = createTtlCache<string, DashboardEventRow[] | null>({
+  ttlMs: TRENDING_TTL_MS,
+  maxEntries: 1,
+  // When the events cannot be read, the official numbers are still served, and the next request tries again.
+  shouldKeep: events => events !== null,
 })
 
 const failed = (error: string): StatsResult => {
@@ -92,35 +111,40 @@ async function recentEvents(now: Date): Promise<DashboardEventRow[] | null> {
   return rows
 }
 
-async function measureStats(): Promise<StatsResult> {
+async function measureOfficial(): Promise<OfficialResult> {
   const applicantsPage = (page: number) => (
     { order: 'id.asc', limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) }
   )
-  const now = new Date()
-  const [catalog, applicants, cutoffs, events] = await Promise.all([
+  const [catalog, applicants, cutoffs] = await Promise.all([
     supabase.getCourseCatalog(),
     latestEditionRows('applicants', applicantsPage(0)),
     latestEditionRows('cut_score', { order: 'cut_score.desc', limit: '10' }),
-    recentEvents(now),
   ])
   const error = catalog.error || applicants.error || cutoffs.error
-  if (error || !catalog.data) return failed(error || 'Course catalog unavailable')
+  if (error || !catalog.data) return { data: null, error: error || 'Course catalog unavailable' }
 
   for (let page = 1; applicants.rows.length === page * PAGE_SIZE; page += 1) {
     if (page === MAX_PAGES || applicants.edition === null) {
-      return failed('Applicant rows exceeded the safe pagination limit')
+      return { data: null, error: 'Applicant rows exceeded the safe pagination limit' }
     }
     const result = await scoreRows('applicants', applicants.edition, applicantsPage(page))
-    if (result.error || !result.data) return failed(result.error || 'Incomplete applicant rows')
+    if (result.error || !result.data) return { data: null, error: result.error || 'Incomplete applicant rows' }
     applicants.rows.push(...result.data)
   }
+  return { data: { catalog: catalog.data, applicants, cutoffs }, error: null }
+}
 
-  const trending = events && buildTrending(catalog.data, events, TRENDING_DAYS, now)
-  return {
-    status: 200,
-    body: buildDashboardStats(catalog.data, applicants, cutoffs, trending, now),
-    partial: events === null,
-  }
+async function measureStats(): Promise<StatsResult> {
+  const now = new Date()
+  const [official, events] = await Promise.all([
+    officialCache.get('official', measureOfficial),
+    trendingCache.get('events', () => recentEvents(now)),
+  ])
+  if (official.error !== null) return failed(official.error)
+
+  const { catalog, applicants, cutoffs } = official.data
+  const trending = events && buildTrending(catalog, events, TRENDING_DAYS, now)
+  return { status: 200, body: buildDashboardStats(catalog, applicants, cutoffs, trending, now) }
 }
 
 /**
@@ -131,9 +155,9 @@ async function measureStats(): Promise<StatsResult> {
  * cut scores of the SISU, all in ampla concorrência.
  */
 export async function GET(): Promise<NextResponse> {
-  const result = await statsCache.get('stats', measureStats)
+  const result = await measureStats()
   return NextResponse.json(result.body, {
     status: result.status,
-    headers: { 'Cache-Control': result.status === 200 ? CACHE_CONTROL : 'no-store' },
+    headers: { 'Cache-Control': CACHE_CONTROL },
   })
 }
