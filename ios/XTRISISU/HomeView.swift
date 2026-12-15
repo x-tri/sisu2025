@@ -193,7 +193,7 @@ private struct Hero: View {
                 // Centered like the podium below it; left-aligned, the title left a hole on its right.
                 VStack(spacing: Space.l) {
                     VStack(spacing: Space.xs) {
-                        Text(trending.days == 1 ? "Em alta · último dia" : "Em alta · últimos \(trending.days) dias")
+                        Text("Em alta · últimos \(trending.days) dias")
                             .font(.caption.weight(.bold))
                             .textCase(.uppercase)
                             .opacity(0.75)
@@ -222,7 +222,7 @@ private struct Hero: View {
                         }
                         .accessibilityHidden(true)  // each step already says its course and share
                     }
-                    Text("\(trending.students.grouped) acessos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte desses acessos que simulou cada curso. Cada visita ao site ou ao app conta como um acesso, então a mesma pessoa pode contar mais de uma vez.")
+                    Text("\(trending.students.grouped) alunos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte deles que simulou cada curso.")
                         .font(.caption)
                         .multilineTextAlignment(.center)
                         .opacity(0.8)
@@ -298,7 +298,7 @@ private struct PodiumColumn: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(rank)º lugar: \(course.name), simulado por \(course.share.percent) dos acessos")
+        .accessibilityLabel("\(rank)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos")
     }
 }
 
@@ -323,7 +323,7 @@ private struct PassRate: View {
             .padding(6)  // half the stroke, which is drawn outside the frame
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text("das simulações passariam").font(.headline)
-                Text(days == 1 ? "É a parte das simulações do site que ficou acima da nota de corte no último dia." : "É a parte das simulações do site que ficou acima da nota de corte nos últimos \(days) dias.")
+                Text("É a parte das simulações do site que ficou acima da nota de corte nos últimos \(days) dias.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
             }
@@ -354,7 +354,7 @@ private struct AlsoTrending: View {
                 }
                 .padding(.vertical, Space.m)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(index + 4)º lugar: \(course.name), simulado por \(course.share.percent) dos acessos")
+                .accessibilityLabel("\(index + 4)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos")
             }
         }
         .card()
