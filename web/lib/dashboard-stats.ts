@@ -48,7 +48,12 @@ export interface DashboardTrending {
 export interface DashboardStats {
   /** Null while too few students simulated for a ranking to mean anything. */
   trending: DashboardTrending | null
-  totals: { courses: number; institutions: number; states: number; applications: number }
+  /**
+   * `courses`, `institutions` and `states` count the ampla offers of `edition` (the cut score
+   * edition), or the whole catalog when it is null. `applications` sums the ampla
+   * applicants of `mostChosen.edition`.
+   */
+  totals: { edition: number | null; courses: number; institutions: number; states: number; applications: number }
   /** Applications summed over every offer with the same course name. */
   mostChosen: { edition: number | null; courses: Array<{ name: string; applicants: number; offers: number }> }
   mostDisputed: { edition: number | null; offers: DashboardOffer[] }
@@ -122,8 +127,14 @@ export function buildDashboardStats(
   cutoffs: { edition: number | null; rows: DashboardScoreRow[] },
   trending: DashboardTrending | null = null,
   now = new Date(),
+  /** Course ids of the ampla offers of `cutoffs.edition`; null counts the whole catalog. */
+  offerIds: number[] | null = null,
 ): DashboardStats {
   const courses = new Map(catalog.map(course => [course.id, course]))
+  // The catalog keeps every course of every edition; the totals describe the current one.
+  const counted = offerIds === null
+    ? catalog
+    : Array.from(new Set(offerIds)).flatMap(id => courses.get(id) || [])
   const offer = (row: DashboardScoreRow): DashboardOffer | null => {
     const course = courses.get(row.course_id)
     return course ? {
@@ -158,9 +169,10 @@ export function buildDashboardStats(
   return {
     trending,
     totals: {
-      courses: catalog.length,
-      institutions: distinct(catalog.map(course => course.university)),
-      states: distinct(catalog.map(course => course.state)),
+      edition: offerIds === null ? null : cutoffs.edition,
+      courses: counted.length,
+      institutions: distinct(counted.map(course => course.university)),
+      states: distinct(counted.map(course => course.state)),
       applications,
     },
     mostChosen: {

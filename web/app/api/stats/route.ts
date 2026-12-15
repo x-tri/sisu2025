@@ -29,6 +29,8 @@ type Official = {
   catalog: CourseSearchItem[]
   applicants: { edition: number | null; rows: DashboardScoreRow[] }
   cutoffs: { edition: number | null; rows: DashboardScoreRow[] }
+  /** Every ampla offer of the cut score edition: the totals count these, not the whole catalog. */
+  offers: number[] | null
 }
 type OfficialResult = { data: Official; error: null } | { data: null; error: string }
 
@@ -111,6 +113,25 @@ async function recentEvents(now: Date): Promise<DashboardEventRow[] | null> {
   return rows
 }
 
+/** Course ids of every ampla offer of `edition`, one row per offer. */
+async function editionOffers(edition: number): Promise<{ ids: number[]; error: string | null }> {
+  const ids: number[] = []
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const result = await supabase.request<Array<{ course_id: number }>>(`cut_scores?${new URLSearchParams({
+      select: 'course_id',
+      year: `eq.${edition}`,
+      modality_code: AMPLA,
+      order: 'id.asc',
+      limit: String(PAGE_SIZE),
+      offset: String(page * PAGE_SIZE),
+    })}`)
+    if (result.error || !result.data) return { ids: [], error: result.error || 'Incomplete offer rows' }
+    ids.push(...result.data.map(row => row.course_id))
+    if (result.data.length < PAGE_SIZE) return { ids, error: null }
+  }
+  return { ids: [], error: 'Offer rows exceeded the safe pagination limit' }
+}
+
 async function measureOfficial(): Promise<OfficialResult> {
   const applicantsPage = (page: number) => (
     { order: 'id.asc', limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) }
@@ -131,7 +152,9 @@ async function measureOfficial(): Promise<OfficialResult> {
     if (result.error || !result.data) return { data: null, error: result.error || 'Incomplete applicant rows' }
     applicants.rows.push(...result.data)
   }
-  return { data: { catalog: catalog.data, applicants, cutoffs }, error: null }
+  const offers = cutoffs.edition === null ? null : await editionOffers(cutoffs.edition)
+  if (offers?.error) return { data: null, error: offers.error }
+  return { data: { catalog: catalog.data, applicants, cutoffs, offers: offers?.ids ?? null }, error: null }
 }
 
 async function measureStats(): Promise<StatsResult> {
@@ -142,9 +165,9 @@ async function measureStats(): Promise<StatsResult> {
   ])
   if (official.error !== null) return failed(official.error)
 
-  const { catalog, applicants, cutoffs } = official.data
+  const { catalog, applicants, cutoffs, offers } = official.data
   const trending = events && buildTrending(catalog, events, TRENDING_DAYS, now)
-  return { status: 200, body: buildDashboardStats(catalog, applicants, cutoffs, trending, now) }
+  return { status: 200, body: buildDashboardStats(catalog, applicants, cutoffs, trending, now, offers) }
 }
 
 /**
