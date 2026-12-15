@@ -3,14 +3,14 @@
 ## Estado em 2026-12-15
 
 - App: `Passei no SISU: nota de corte`, pacote `com.xtri.sisu`, Kotlin/Jetpack Compose.
-- Versão atual do projeto: `versionName = "1.1"`, `versionCode = 1`.
-- Testes unitários executados com sucesso: `./gradlew testDebugUnitTest` (JDK 21).
-- AAB assinado gerado em `android/app/build/outputs/bundle/release/app-release.aab`.
 - Conta pessoal da Play Console criada e verificada (conta "xandão", ID `7011933843771162273`).
-- App criado na Play Console em 2026-12-15: `Passei no SISU: nota de corte`, pacote `com.xtri.sisu`, idioma padrão `pt-BR`, gratuito, tipo App.
-- AAB `1.1 (versionCode 1)` enviado e aceito na faixa **Closed testing - Alpha** como rascunho de release em 2026-12-15.
-- O release ainda não foi salvo/liberado: a Console aponta pendências de configuração do app (política de privacidade, detalhes de acesso, anúncios, classificação de conteúdo, público-alvo, segurança dos dados, apps governamentais, recursos financeiros, declaração de saúde, descrição completa, países e testadores).
-- Nenhum testador inscrito ainda. São necessários pelo menos 12 testadores por 14 dias.
+- App criado na Play Console em 2026-12-15 (app ID `4972976736514267765`): `Passei no SISU: nota de corte`, pacote `com.xtri.sisu`, idioma padrão `pt-BR`, gratuito, tipo App, categoria **Educação**. Contato da ficha: `contato@xtri.online` e `https://xtrisisu.com`.
+- Versão do projeto: `versionName = "1.1"`, `versionCode = 2`. A correção principal foi separar o JSON de `/api/stats` (camelCase) do JSON snake_case usado nos demais endpoints em `android/app/src/main/java/com/xtri/sisu/Api.kt`; teste adicionado em `ParityTest.kt`.
+- `./gradlew testDebugUnitTest` e `./gradlew bundleRelease` passaram. AAB assinado gerado em `android/app/build/outputs/bundle/release/app-release.aab`.
+- App Content concluído (11/11 tarefas): privacidade, acesso, anúncios, classificação IARC, público-alvo, segurança dos dados, Advertising ID, governamental, financeiro e saúde. App Content e ficha da loja enviados juntos para revisão em 2026-12-15 (13 mudanças).
+- Ficha preenchida: descrições pt-BR, ícone 512×512, feature graphic 1024×500 e 5 capturas Android 1080×2400 em `android/play/`. O texto da ficha está em `android/play/store-listing-pt-BR.md`.
+- Faixa **Closed testing - Alpha** ativa com a release `1 (1.1)` **em revisão**, somente com o `versionCode 2`, 1 país/região (Brasil) e a lista de e-mails `Testadores XTRI SISU 2026`. Dos 16 e-mails enviados, a Play rejeitou 2; restaram 14 válidos.
+- A política de privacidade em `web/app/politica-de-privacidade/page.tsx` foi atualizada para incluir Android/FCM no repositório (commit `23fedd9`), mas ainda **não foi publicada** em produção: a sessão do Coolify expirou e o Redeploy precisa ser feito após novo login.
 - Paridade com iOS 1.1 ainda não foi portada; o build atual serve para iniciar o teste fechado.
 
 ## Ambiente e build
@@ -73,13 +73,13 @@ Fonte oficial: https://support.google.com/googleplay/android-developer/answer/14
 10. Acesso ao app: não exige login.
 11. Cumpridos os 12 testadores/14 dias, solicitar acesso à produção e publicar a versão final.
 
-### Pendências imediatas antes de salvar o release
+### Próximos passos obrigatórios
 
-1. Política de privacidade: http://xtrisisu.com/politica-de-privacidade (atualizar Android/FCM).
-2. Preencher as declarações do app no menu "Finish setting up your app" (Ads, Content rating, Target audience, Data safety, Government apps, Financial features, Health, Sign in details).
-3. Preencher descrição curta e completa na ficha da loja.
-4. Selecionar países/regiões da faixa Closed testing - Alpha (Brasil).
-5. Adicionar pelo menos 12 testadores.
+1. Acompanhar a revisão das 13 mudanças em Publishing overview; quando aprovadas, confirmar que a release `1 (1.1)` da faixa Closed testing - Alpha foi liberada e que os testadores conseguiram aceitar o convite.
+2. Fazer login no Coolify (`https://coolify.xtri.online`) e executar **Redeploy** da aplicação `sisu-frontend` (branch `main`) para publicar a política de privacidade atualizada com Android/FCM.
+3. Confirmar que pelo menos 12 dos 14 testadores válidos se inscreveram e permanecem opt-in por 14 dias.
+4. Ao fim do período, solicitar acesso à produção na Play Console.
+5. Ainda pendente no backend/FCM: aplicar a migração `supabase/migrations/20261215000000_push_devices_android.sql`, configurar `FCM_SERVICE_ACCOUNT` no Coolify e testar uma notificação em aparelho Android real.
 
 ## FCM / servidor
 
