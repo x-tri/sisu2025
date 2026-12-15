@@ -30,14 +30,16 @@ cd android
 
 A Play usa o **Play App Signing**: o Google guarda a chave do app, e nós assinamos cada envio com uma chave de upload. Se a chave de upload se perder, dá para pedir a troca na Play Console, mas é bom não perder.
 
+**Chave atual (criada em 2026-12-15):** `/Users/boss/keys/xtri-sisu-upload.jks`, alias `upload`. A senha está em `/Users/boss/keys/xtri-sisu-upload-password.txt` (fora do git, modo 600) e no Keychain do macOS (serviço `xtri-sisu-upload-key`, conta `upload`). O `android/keystore.properties` já aponta para essa chave e também é ignorado pelo git. Procedimento completo em `directives/android_play_release.md`.
+
 ```bash
-keytool -genkeypair -v -keystore ~/keys/passei-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+keytool -genkeypair -v -keystore ~/keys/xtri-sisu-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
 ```
 
 Crie `android/keystore.properties`, que fica fora do git:
 
 ```properties
-storeFile=/Users/boss/keys/passei-upload.jks
+storeFile=/Users/boss/keys/xtri-sisu-upload.jks
 storePassword=...
 keyAlias=upload
 keyPassword=...

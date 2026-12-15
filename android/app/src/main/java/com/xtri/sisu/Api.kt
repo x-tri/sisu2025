@@ -34,6 +34,13 @@ object Api {
         explicitNulls = false
     }
 
+    /** /api/stats is camelCase; the course endpoints mix camelCase and snake_case. */
+    val statsJson = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        explicitNulls = false
+    }
+
     private suspend fun fetch(path: String, query: List<Pair<String, String>> = emptyList()): String =
         withContext(Dispatchers.IO) {
             val q = if (query.isEmpty()) "" else "?" + query.joinToString("&") { (k, v) ->
@@ -80,7 +87,7 @@ object Api {
 
     suspend fun course(code: Int): CourseDetail = json.decodeFromString(fetch("courses/$code"))
 
-    suspend fun stats(): DashboardStats = json.decodeFromString(fetch("stats"))
+    suspend fun stats(): DashboardStats = statsJson.decodeFromString(fetch("stats"))
 
     /** One id per launch, never stored: it only tells one student's simulations from another's. */
     val session: String = UUID.randomUUID().toString().lowercase()

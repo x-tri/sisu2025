@@ -50,6 +50,25 @@ class ParityTest {
         assertTrue(Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(Api.session))
     }
 
+    @Test fun decodesCamelCaseStatsPayload() {
+        val json = """
+        {"trending":{"days":10,"previousDays":30,"students":680,"simulations":1428,
+          "approvalProbability":0.46,"passRate":0.46,"verdicts":969,
+          "courses":[{"name":"Medicina","students":417,"share":0.61,"previousStudents":0,"delta":417}]},
+         "totals":{"edition":2025,"courses":6850,"institutions":123,"states":26,"applications":2488887},
+         "mostChosen":{"edition":2025,"courses":[{"name":"Medicina","applicants":288958,"offers":88}]},
+         "mostDisputed":{"edition":2025,"offers":[{"code":841,"name":"Medicina","university":"UFMG","universityAcronym":"UFMG","state":"MG","vacancies":160,"applicants":16478}]},
+         "highestCutoffs":{"edition":2025,"offers":[{"code":16746,"name":"Medicina","university":"UNILAB","universityAcronym":"UNILAB","state":"CE","vacancies":8,"cutoff":856.44}]},
+         "generatedAt":"2026-12-15T16:49:40.448Z"}
+        """
+        val stats = Api.statsJson.decodeFromString<DashboardStats>(json)
+        assertEquals(680, stats.trending!!.students)
+        assertEquals(417, stats.trending!!.courses.first().delta)
+        assertEquals(288958, stats.mostChosen.courses.first().applicants)
+        assertEquals("UFMG", stats.mostDisputed.offers.first().universityAcronym)
+        assertEquals(856.44, stats.highestCutoffs.offers.first().cutoff!!, 1e-9)
+    }
+
     @Test fun brazilianFormats() {
         assertEquals("812,40", Format.score(812.4))
         assertEquals("288.958", Format.grouped(288958))
