@@ -40,10 +40,16 @@ export interface DashboardTrendingCourse {
   delta: number
 }
 
-/** What students simulated on the site and in the app, over the last `days`. */
+/**
+ * What was simulated on the site and in the app, over the last `days`. A "student"
+ * is one session id (a browser tab or one launch of the app), not one person.
+ */
 export interface DashboardTrending {
+  /** Days the events really cover, at most the window asked: less while the count is young. */
   days: number
   previousDays: number
+  /** Oldest current-window event counted, ISO 8601; null when the rows carry no date. */
+  since: string | null
   students: number
   simulations: number
   /** Estimated probability of approval: passed verdicts / all verdicts, from 0 to 1. */
@@ -59,7 +65,12 @@ export interface DashboardTrending {
 export interface DashboardStats {
   /** Null while too few students simulated for a ranking to mean anything. */
   trending: DashboardTrending | null
-  totals: { courses: number; institutions: number; states: number; applications: number; edition: number | null }
+  /**
+   * `courses`, `institutions` and `states` count the ampla offers of `edition` when the offer
+   * list matches it; otherwise the whole catalog. `applications` sums the ampla applicants of
+   * the same chosen edition.
+   */
+  totals: { edition: number | null; courses: number; institutions: number; states: number; applications: number }
   /** Applications summed over every offer with the same course name. */
   mostChosen: { edition: number | null; courses: Array<{ name: string; applicants: number; offers: number }> }
   mostDisputed: { edition: number | null; offers: DashboardOffer[] }
@@ -71,10 +82,13 @@ const TOP = 10
 // Below this, one student moves a share by several points.
 const MIN_TRENDING_STUDENTS = 30
 
+const DAY_MS = 24 * 60 * 60_000
+
 /**
  * Ranking of the courses students simulated. A student counts once per course,
  * however many offers of it they opened. `events` are the result events of the
- * period; a session id stands for one student.
+ * last `days`; a session id stands for one student. `days` in the answer is the
+ * part of that window the events really cover, counted from the oldest one.
  */
 export function buildTrending(
   catalog: CourseSearchItem[],
@@ -91,10 +105,12 @@ export function buildTrending(
   let simulations = 0
   let passed = 0
   let missed = 0
+  let oldest = Infinity
   for (const row of events) {
     const name = row.course_code === null ? undefined : names.get(row.course_code)
     if (!name) continue
     // An event without a timestamp comes from an old row and is counted in the current window.
+    const hasDate = Boolean(row.created_at)
     const time = row.created_at ? Date.parse(row.created_at) : now.getTime()
     if (!Number.isFinite(time) || time < previousStart || time > now.getTime()) continue
     if (time < currentStart) {
@@ -103,6 +119,7 @@ export function buildTrending(
       }
       continue
     }
+    if (hasDate && time < oldest) oldest = time
     if (row.event === 'result_pass') passed += 1
     if (row.event === 'result_gap') missed += 1
     if (row.event !== 'result_view') continue
@@ -113,9 +130,13 @@ export function buildTrending(
   if (students.size < MIN_TRENDING_STUDENTS) return null
 
   const approvalProbability = passed + missed > 0 ? passed / (passed + missed) : null
+  const dated = Number.isFinite(oldest)
+  // Rounded up, so events from the 6th read on the 15th cover 10 days, the 6th and the 15th included.
+  const covered = dated ? Math.ceil((now.getTime() - oldest) / DAY_MS) : days
   return {
-    days,
+    days: Math.min(days, Math.max(1, covered)),
     previousDays: days,
+    since: dated ? new Date(oldest).toISOString() : null,
     students: students.size,
     simulations,
     approvalProbability,
@@ -149,11 +170,16 @@ export function buildDashboardStats(
   cutoffs: { edition: number | null; rows: DashboardScoreRow[] },
   trending: DashboardTrending | null = null,
   now = new Date(),
+  /** Course ids of the ampla offers of `cutoffs.edition`; null counts the whole catalog. */
+  offerIds: number[] | null = null,
 ): DashboardStats {
   const courses = new Map(catalog.map(course => [course.id, course]))
   // The home must be one snapshot of one edition, never a mix of different years.
   const edition = applicants.edition ?? cutoffs.edition
   const cutoffRows = cutoffs.edition === edition ? cutoffs.rows : []
+  const counted = offerIds === null || cutoffs.edition !== edition
+    ? catalog
+    : Array.from(new Set(offerIds)).flatMap(id => courses.get(id) || [])
   const offer = (row: DashboardScoreRow): DashboardOffer | null => {
     const course = courses.get(row.course_id)
     return course ? {
@@ -188,11 +214,11 @@ export function buildDashboardStats(
   return {
     trending,
     totals: {
-      courses: catalog.length,
-      institutions: distinct(catalog.map(course => course.university)),
-      states: distinct(catalog.map(course => course.state)),
-      applications,
       edition,
+      courses: counted.length,
+      institutions: distinct(counted.map(course => course.university)),
+      states: distinct(counted.map(course => course.state)),
+      applications,
     },
     mostChosen: {
       edition,

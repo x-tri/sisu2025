@@ -38,6 +38,7 @@ test('monta os rankings do dashboard na mesma edição, a partir das linhas de a
     },
     null,
     new Date('2026-12-13T12:00:00Z'),
+    [1, 2, 3, 4],
   )
 
   assert.deepEqual(stats.totals, { courses: 4, institutions: 2, states: 2, applications: 270, edition: 2025 })
@@ -104,8 +105,9 @@ test('conta um aluno por curso simulado, mede a probabilidade de aprovação e c
   ]
 
   assert.deepEqual(buildTrending(catalog, events, 30, now), {
-    days: 30,
+    days: 1,
     previousDays: 30,
+    since: '2026-12-13T11:00:00.000Z',
     students: 40,
     simulations: 51,
     approvalProbability: 0.25,
@@ -143,4 +145,43 @@ test('ordena o Em alta pela variação de alunos, não só pelo volume atual', (
     buildTrending(catalog, events, 30, now)?.courses.map(course => [course.name, course.delta]),
     [['Alfa', 10], ['Gama', 5], ['Beta', 0]],
   )
+})
+
+test('conta só os dias que os eventos cobrem de fato, até o limite da janela', () => {
+  const catalog = [course(1, 'Medicina', 'Universidade Federal de Minas Gerais', 'MG')]
+  const now = new Date('2026-12-15T08:07:00Z')
+  const at = (student: number, createdAt: string) => (
+    { event: 'result_view', session_id: `aluno-${student}`, course_code: 10, created_at: createdAt }
+  )
+  // Os eventos começaram em 06/12: a janela de 30 dias cobre só do dia 6 ao dia 15.
+  const young = Array.from({ length: 30 }, (_, student) => at(student, '2026-12-10T12:00:00Z'))
+  young.push(at(30, '2026-12-06T00:47:10Z'))
+  const trending = buildTrending(catalog, young, 30, now)
+  assert.equal(trending?.days, 10)
+  assert.equal(trending?.since, '2026-12-06T00:47:10.000Z')
+
+  // Com mais de 30 dias de dados, fica no limite da janela.
+  const old = Array.from({ length: 30 }, (_, student) => at(student, '2026-11-15T09:00:00Z'))
+  assert.equal(buildTrending(catalog, old, 30, now)?.days, 30)
+
+  // Tudo nas últimas horas conta como um dia.
+  const today = Array.from({ length: 30 }, (_, student) => at(student, '2026-12-15T07:00:00Z'))
+  assert.equal(buildTrending(catalog, today, 30, now)?.days, 1)
+})
+
+test('conta cursos, instituições e estados só das ofertas da edição atual', () => {
+  const catalog = [
+    course(1, 'Medicina', 'Universidade Federal de Minas Gerais', 'MG'),
+    course(2, 'Medicina', 'Universidade Federal do Rio de Janeiro', 'RJ'),
+    course(3, 'Direito', 'Universidade Federal de Minas Gerais', 'MG'), // só em edições antigas
+  ]
+  const stats = buildDashboardStats(
+    catalog,
+    { edition: 2025, rows: [{ course_id: 1, applicants: 100, vacancies: 10 }] },
+    { edition: 2025, rows: [] },
+    null,
+    new Date('2026-12-15T12:00:00Z'),
+    [1, 2, 2, 99], // repetida e fora do catálogo não contam
+  )
+  assert.deepEqual(stats.totals, { edition: 2025, courses: 2, institutions: 2, states: 2, applications: 100 })
 })
