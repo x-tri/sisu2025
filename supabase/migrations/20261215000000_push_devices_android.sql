@@ -8,7 +8,7 @@ alter table public.push_devices
 alter table public.push_devices drop constraint if exists push_devices_token_check;
 alter table public.push_devices add constraint push_devices_token_check check (
   (platform = 'ios' and token ~ '^[0-9a-f]{64,200}$') or
-  (platform = 'android' and token ~ '^[A-Za-z0-9_:-]{100,1024}$')
+  (platform = 'android' and token ~ '^[A-Za-z0-9_:-]{100,255}$')
 );
 
 comment on table public.push_devices is

@@ -59,13 +59,13 @@ Fonte oficial: https://support.google.com/googleplay/android-developer/answer/14
 
 1. Criar o app com o pacote `com.xtri.sisu`, nome `Passei no SISU: nota de corte`, idioma padrão `pt-BR`, gratuito, categoria educacional.
 2. Subir o primeiro AAB (`versionCode 1`) na faixa de **teste fechado** assim que a conta estiver pronta, antes de terminar a paridade.
-3. Inscrever pelo menos 12 testadores na faixa de teste fechado (pendente: o dono da conta precisa fornecer os e-mails ou um Google Group).
-4. Ficha da loja (pendente: imagem de destaque e capturas de tela Android):
+3. Inscrever pelo menos 12 testadores na faixa de teste fechado (feito: lista `Testadores XTRI SISU 2026`, 14 e-mails válidos).
+4. Ficha da loja (feito em 2026-12-15):
    - descrição curta (até 80 caracteres) e completa;
    - ícone 512×512: `android/play/icon-512.png`;
    - imagem de destaque 1024×500;
    - pelo menos 2 capturas de tela de celular.
-5. Política de privacidade: `https://xtrisisu.com/politica-de-privacidade` — precisa mencionar Android e FCM (hoje o texto ainda fala só iOS).
+5. Política de privacidade: `https://xtrisisu.com/politica-de-privacidade` — já menciona Android e FCM.
 6. Segurança dos dados: informar token FCM e cursos acompanhados no Android, coletados apenas para notificações; as notas ficam somente no aparelho. Dados trafegam via HTTPS. O aluno pode desligar os avisos.
 7. Classificação de conteúdo (IARC): app educacional, sem conteúdo sensível.
 8. Público-alvo: 13 anos ou mais; não é app infantil.
@@ -78,14 +78,16 @@ Fonte oficial: https://support.google.com/googleplay/android-developer/answer/14
 1. Acompanhar a revisão das 13 mudanças em Publishing overview; quando aprovadas, confirmar que a release `1 (1.1)` da faixa Closed testing - Alpha foi liberada e que os testadores conseguiram aceitar o convite.
 2. Confirmar que pelo menos 12 dos 14 testadores válidos se inscreveram e permanecem opt-in por 14 dias.
 3. Ao fim do período, solicitar acesso à produção na Play Console.
-4. Ainda pendente no backend/FCM: aplicar a migração `supabase/migrations/20261215000000_push_devices_android.sql`, configurar `FCM_SERVICE_ACCOUNT` no Coolify e testar uma notificação em aparelho Android real.
+4. Backend/FCM: migração aplicada, `FCM_SERVICE_ACCOUNT` configurado no Coolify e push de teste entregue com sucesso a um emulador Android com Play Services (2026-12-16).
 
 ## FCM / servidor
 
-- Aplique `supabase/migrations/20261215000000_push_devices_android.sql` no Supabase.
-- Configure `FCM_SERVICE_ACCOUNT` no Coolify (JSON cru ou base64) e faça redeploy do backend.
-- Teste uma notificação em aparelho Android real.
-- `android/app/google-services.json` já existe localmente e está fora do git.
+- Migração `supabase/migrations/20261215000000_push_devices_android.sql` aplicada no Supabase (coluna `platform`, constraints de token APNs/FCM). Confirme com consulta em `push_devices` usando `platform=android`.
+- No Coolify, a variável `FCM_SERVICE_ACCOUNT` guarda o service account JSON do Firebase em base64 (`is_runtime=true`). O arquivo local usado fica em `/Volumes/1TB/chaves/firebase-passei-no-sisu.jso` (project `passei-no-sisu`), fora do git. Faça redeploy depois de alterar a env.
+- Atenção: o Postgres limita repetição de regex a 255. A constraint FCM deve ser `^[A-Za-z0-9_:-]{100,255}$` (não `{100,1024}`); o mesmo limite está em `web/lib/push-validation.ts`. Tokens FCM atuais têm ~140–180 caracteres.
+- Teste sem imprimir segredos: gere um access token OAuth com o service account (scope `https://www.googleapis.com/auth/firebase.messaging`); um `POST` a `messages:send` com token inválido deve responder 400 `INVALID_ARGUMENT` (credencial/API OK). Para o teste ponta a ponta, registre um token via `POST /api/push/devices` com `platform: "android"`, faça `POST /api/push/broadcast` e confira a notificação no aparelho/emulador.
+- No emulador com imagem Google APIs Play Store, conceda `POST_NOTIFICATIONS` e ative "Avisos do SISU" na home; o token fica em `shared_prefs/push.xml` (`run-as com.xtri.sisu`). O broadcast de teste de 2026-12-16 retornou `{"devices":1,"sent":1,"failed":0,"removed":0}` e a notificação apareceu com o texto correto.
+- `android/app/google-services.json` existe localmente e está fora do git.
 
 ## Paridade pendente com iOS 1.1
 

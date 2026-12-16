@@ -25,7 +25,8 @@ export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string
 // APNs device tokens are hex (sent lowercase); FCM registration tokens are case-sensitive
 // base64url-like text with a colon, about 160 characters today.
 const APNS_TOKEN = /^[0-9a-f]{64,200}$/
-const FCM_TOKEN = /^[A-Za-z0-9_:-]{100,1024}$/
+// Postgres ARE caps repetition counts at 255, so the database constraint also uses 255.
+const FCM_TOKEN = /^[A-Za-z0-9_:-]{100,255}$/
 
 const isCourseCode = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 99_999_999

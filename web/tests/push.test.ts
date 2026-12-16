@@ -115,6 +115,7 @@ test('aceita token FCM do Android sem mudar maiúsculas e mantém o iOS 1.1 sem 
   assert.equal(android.value.platform, 'android')
   for (const bad of [
     { token: FCM_TOKEN, platform: 'web', environment: 'production', courses: [], general: true },
+    { token: FCM_TOKEN + 'x'.repeat(256), platform: 'android', environment: 'production', courses: [], general: true },
     { token: TOKEN, platform: 'android', environment: 'production', courses: [], general: true },  // hex is too short for FCM
     { token: FCM_TOKEN, environment: 'production', courses: [], general: true },  // no platform means iOS
     { token: FCM_TOKEN + ' ', platform: 'android', environment: 'production', courses: [], general: true },
