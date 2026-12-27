@@ -32,10 +32,16 @@ import CourseStatisticsPanel from '../components/CourseDetail/CourseStatisticsPa
 import ShareModal from '../components/CourseDetail/ShareModal';
 import CourseResultCard from '../components/CourseResultCard';
 import PageViewTracker from '../components/PageViewTracker';
+import AppDownloadBanner from '../components/AppDownloadBanner';
 import PlatformOffer from '../components/PlatformOffer';
 import PointsPlan from '../components/PointsPlan';
 import XtriHeader from '../components/XtriHeader';
 import ScoreModal, { type ScoreDraft } from '../components/ScoreModal';
+import {
+  SISU_APP_ANDROID_URL,
+  SISU_APP_IOS_URL,
+  trackAppStoreClick,
+} from '../lib/app-stores';
 import type {
   CourseCoverageResponse,
   CourseProvenance,
@@ -1082,6 +1088,7 @@ export default function Home() {
                   </div>
                 </div>
               )}
+              <AppDownloadBanner variant="hero" />
             </div>
 
             <div className={styles.searchPanel}>
@@ -1277,6 +1284,14 @@ export default function Home() {
             </div>
             <PlatformOffer position="home_topo" variant="strip" />
           </div>
+          </section>
+        )}
+
+        {!courseResponse && (
+          <section className={styles.appSection} aria-labelledby="baixar-app-title">
+            <div className={styles.shell}>
+              <AppDownloadBanner variant="showcase" />
+            </div>
           </section>
         )}
 
@@ -1754,6 +1769,24 @@ export default function Home() {
               >
                 <span>Acompanhe conteúdos</span>
                 <strong>@xandaoxtri <ExternalLink size={14} aria-hidden="true" /></strong>
+              </a>
+              <a
+                href={SISU_APP_IOS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackAppStoreClick('ios', 'footer')}
+              >
+                <span>App iOS</span>
+                <strong>App Store <ExternalLink size={14} aria-hidden="true" /></strong>
+              </a>
+              <a
+                href={SISU_APP_ANDROID_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackAppStoreClick('android', 'footer')}
+              >
+                <span>App Android</span>
+                <strong>Google Play <ExternalLink size={14} aria-hidden="true" /></strong>
               </a>
             </nav>
             <div className={styles.footerLegal}>
