@@ -11,6 +11,9 @@
 - [Simulador SISU Medicina](https://xtrisisu.com/simulador-sisu-medicina): nota de corte de Medicina em todas as universidades do SISU.
 - [Nota de corte de Medicina por universidade](https://xtrisisu.com/nota-de-corte-medicina/escs): uma página por universidade, por exemplo ESCS, UFRN, UFPE e UFC.
 - [Nota de corte por curso](https://xtrisisu.com/universidades): mais de 9 mil páginas de curso, cada uma com a nota de corte por modalidade, os pesos do ENEM e as notas mínimas.
+- [Nota de corte por curso](https://xtrisisu.com/nota-de-corte-curso): cada curso com todas as ofertas, maior, mediana e menor nota de corte da ampla concorrência.
+- [Onde passo com a minha nota](https://xtrisisu.com/onde-passo-com-nota): em quantos cursos e ofertas a nota de corte foi igual ou menor que cada média ponderada.
+- [Lista de espera do SISU](https://xtrisisu.com/lista-de-espera-sisu): como funciona e como escolher as duas opções.
 - [Universidades do SISU](https://xtrisisu.com/universidades): lista de instituições e cursos ofertados.
 
 ## Como citar
