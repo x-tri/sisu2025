@@ -242,4 +242,34 @@ final class ModalityTests: XCTestCase {
         XCTAssertTrue(onlyNil.pickableModalities.isEmpty)
         XCTAssertNil(onlyNil.initialModality)
     }
+
+    func testTransBoundaryAvoidsFalsePositivesAndKeepsTransQuotas() {
+        let teaPcd = "Candidatos com deficiência ou Transtorno do Espectro Autista"
+        let teaPublicSchool = "Candidatos com deficiência ou Transtorno do Espectro Autista que tenham cursado integralmente o ensino médio em escolas públicas."
+        let transfer = "Candidatos por transferência externa"
+        let transition = "Programa de transição acadêmica"
+
+        XCTAssertEqual(Modality.shortName(teaPcd, code: 950), "PcD")
+        XCTAssertEqual(Modality.inferStrictFamily(teaPublicSchool), .l13)
+        XCTAssertEqual(Modality.shortName(teaPublicSchool, code: 951), "L13 · EP + PcD")
+        XCTAssertEqual(Modality.shortName(transfer, code: 952), transfer)
+        XCTAssertEqual(Modality.shortName(transition, code: 953), transition)
+
+        for label in [
+            "Vagas reservadas para pessoas trans",
+            "Candidatos transexuais",
+            "Candidatos transgênero",
+            "Candidatos travestis",
+        ] {
+            XCTAssertEqual(Modality.shortName(label, code: 960), "Trans")
+        }
+        XCTAssertEqual(
+            Modality.inferStrictFamily("Candidatos trans com renda familiar e ensino médio em escolas públicas"),
+            .unknown
+        )
+        XCTAssertEqual(
+            Modality.inferStrictFamily("Candidatos travestis com ensino médio em escolas públicas"),
+            .unknown
+        )
+    }
 }

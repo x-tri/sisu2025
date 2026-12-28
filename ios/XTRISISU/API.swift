@@ -403,7 +403,7 @@ struct Modality: Decodable, Identifiable {
         let normalized = Self.normalizedText(official)
         if normalized.contains("quilomb") { return "Quilombola" }
         if normalized.contains("indigen") { return "Indígena" }
-        if normalized.contains("trans") { return "Trans" }
+        if Self.isTransQuota(normalized) { return "Trans" }
         if normalized.contains("cigano") { return "Cigano" }
         if normalized.contains("rural") || normalized.contains("educacao do campo") { return "Rural" }
         if normalized.contains("defici") { return "PcD" }
@@ -426,6 +426,11 @@ enum ModalityFamily: Hashable {
 
 extension Modality {
     private static let comparisonLocale = Locale(identifier: "pt_BR")
+    private static let transQuotaPattern = #"\btrans\b|transex|transgener|travesti"#
+
+    private static func isTransQuota(_ normalized: String) -> Bool {
+        normalized.range(of: transQuotaPattern, options: .regularExpression) != nil
+    }
 
     private struct Dimensions {
         let name: String
@@ -473,8 +478,7 @@ extension Modality {
                 name.contains("rede de ensino privada ou publica")
                 || name.contains("rede privada ou publica")
             )
-        let specificQuota = name.contains("trans")
-            || name.contains("travesti")
+        let specificQuota = isTransQuota(name)
             || name.contains("cigano")
             || name.contains("refugiado")
             || name.contains("rural")

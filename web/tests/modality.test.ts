@@ -305,3 +305,45 @@ test('matchModality respeita código exato, aliases e wildcard legado', () => {
   assert.equal(canonicalModalityId(686, 'Outra descrição'), '686')
   assert.equal(canonicalModalityId(null, PUBLIC_SCHOOL_LOW_INCOME), 'L1')
 })
+
+test('fronteira de trans evita falsos positivos e mantém cotas trans', () => {
+  const teaPcd = 'Candidatos com deficiência ou Transtorno do Espectro Autista'
+  const teaPublicSchool = 'Candidatos com deficiência ou Transtorno do Espectro Autista que tenham cursado integralmente o ensino médio em escolas públicas.'
+  const transfer = 'Candidatos por transferência externa'
+  const transition = 'Programa de transição acadêmica'
+
+  assert.equal(getModalityCode(teaPcd), 'deficiencia')
+  assert.equal(getModalityShortName(950, teaPcd), 'PcD')
+  assert.equal(getModalityCode(teaPublicSchool), 'L13')
+  assert.equal(getModalityFamily(teaPublicSchool), 'public-school-pcd')
+  assert.equal(getModalityShortName(951, teaPublicSchool), 'L13 · EP + PcD')
+  assert.equal(getModalityCode(transfer), 'other')
+  assert.equal(getModalityShortName(952, transfer), transfer)
+  assert.equal(getModalityCode(transition), 'other')
+  assert.equal(getModalityShortName(953, transition), transition)
+
+  for (const label of [
+    'Vagas reservadas para pessoas trans',
+    'Candidatos transexuais',
+    'Candidatos transgênero',
+    'Candidatos travestis',
+  ]) {
+    assert.equal(getModalityCode(label), 'trans')
+    assert.equal(getModalityShortName(960, label), 'Trans')
+  }
+  assert.equal(
+    getModalityFamily('Candidatos travestis com renda familiar e ensino médio em escolas públicas'),
+    'unknown',
+  )
+})
+
+test('canonicalRank ordena modalidades com código desconhecido pela família inferida', () => {
+  const ordered = sortModalitiesCanonically([
+    { id: '993', name: 'Ação afirmativa própria da instituição' },
+    { id: '992', name: PUBLIC_SCHOOL },
+    { id: '990', name: PUBLIC_SCHOOL_LOW_INCOME },
+    { id: '991', name: 'Ampla concorrência' },
+  ])
+
+  assert.deepEqual(ordered.map(option => option.id), ['991', '990', '992', '993'])
+})
