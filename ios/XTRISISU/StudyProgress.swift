@@ -30,7 +30,7 @@ struct Simulation: Codable, Identifiable {
         selected = modality?.modalityCode
         self.weights = weights
         self.consulted = consulted
-        options = year.modalities.map { item in
+        options = year.orderedModalities.map { item in
             let cut = item.effectiveCut
             var delta: Double?
             if let previous, previous.id == code, previous.edition == year.id, let code = item.modalityCode,

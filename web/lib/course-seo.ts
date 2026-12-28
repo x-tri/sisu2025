@@ -1,5 +1,6 @@
 import { resolveUniversityAcronym } from '@/lib/institution-acronyms'
 import type { CourseReference, CourseSearchItem } from '@/types/course'
+import { compareModalities } from '@/utils/modality'
 
 /** Numeric identifier the SISU source emits for ampla concorrência. */
 export const AMPLA_MODALITY_ID = '41'
@@ -116,13 +117,19 @@ export function isAmplaReference(reference: CourseReference): boolean {
   return reference.modalityId === AMPLA_MODALITY_ID
 }
 
-/** References of one edition, ampla concorrência first, then by official name. */
+/** References of one edition in the canonical modality order. */
 export function referencesForEdition(references: CourseReference[], edition: number): CourseReference[] {
   return references
     .filter(reference => reference.edition === edition)
-    .sort((left, right) => (
-      Number(isAmplaReference(right)) - Number(isAmplaReference(left))
-      || left.modalityOfficialName.localeCompare(right.modalityOfficialName, 'pt-BR')
+    .sort((left, right) => compareModalities(
+      {
+        id: left.modalityId,
+        name: left.modalityOfficialName,
+      },
+      {
+        id: right.modalityId,
+        name: right.modalityOfficialName,
+      },
     ))
 }
 

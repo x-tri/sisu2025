@@ -40,7 +40,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -89,10 +91,27 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
     val fx = LocalEffects.current
     val consulted = remember(detail) { System.currentTimeMillis() }
     val previous = remember(code) { shelf.data.recent.firstOrNull { it.id == code } }
-    var preferred by remember { mutableStateOf(alertMode ?: previous?.selected) }
-    val modalities = selected?.modalities.orEmpty()
-    val modality = modalities.firstOrNull { it.modalityCode != null && it.modalityCode == preferred }
-        ?: selected?.ampla ?: modalities.firstOrNull { it.effectiveCut != null } ?: modalities.firstOrNull()
+    val initialCode = alertMode ?: previous?.selected ?: selected?.initialModality?.modalityCode
+    val initialObject = remember(code, detail, alertMode) {
+        selected?.modalities?.firstOrNull { it.modalityCode == initialCode }
+    }
+    var preferred by remember(code, alertMode) { mutableStateOf(initialCode) }
+    var preferredFamily by remember(code, alertMode) {
+        mutableStateOf(initialObject?.family ?: initialCode?.let { modalityFamily(it, "") })
+    }
+    var preferredLabel by remember(code, alertMode) {
+        mutableStateOf(initialObject?.shortName ?: initialCode?.let { modalityShortName(it, "") })
+    }
+    var manual by remember(code, alertMode) { mutableStateOf(false) }
+    val modalities = remember(selected) { selected?.orderedModalities.orEmpty() }
+    val options = modalities.filter { it.modalityCode != null }
+    val modality = remember(selected, preferred, preferredFamily, manual, alertMode) {
+        if (!manual && alertMode != null) {
+            selected?.modalities?.firstOrNull { it.modalityCode == alertMode }
+        } else {
+            selected?.resolve(preferred, preferredFamily)
+        }
+    }
     var pose by remember { mutableStateOf(Pose.Wait) }
     var showHeart by remember(code, editionId, modality) { mutableStateOf(false) }
     LaunchedEffect(showHeart) {
@@ -114,7 +133,11 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
     val cutoff = modality?.effectiveCut
     val verdict = Verdict.of(average, cutoff, issues)
     val item = remember(editionId, modality, consulted) {
-        selected?.let { Simulation.make(code, course, it, modality?.modalityCode, weights, consulted, previous) }
+        val selectedEdition = selected
+        val chosen = modality
+        if (selectedEdition != null && chosen != null && chosen.modalityCode != null) {
+            Simulation.make(code, course, selectedEdition, chosen.modalityCode, weights, consulted, previous)
+        } else null
     }
     LaunchedEffect(item) {
         if (item != null) {
@@ -128,13 +151,18 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
     if (comparing) ComparisonView(scores) { comparing = false }
 
     ScreenColumn(spacing = Space.l) {
+        val alertMismatch = alertMode != null && (alertEdition != editionId || modality?.modalityCode != alertMode)
+        val missingFamily = !alertMismatch
+            && selected != null
+            && modality == null
+            && options.isNotEmpty()
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            if (alertMode != null && (alertEdition != editionId || modality?.modalityCode != alertMode)) {
+            if (alertMismatch) {
                 Text("Edição ou modalidade diferente do aviso. Confira a opção exibida abaixo.", style = Type.subheadline, color = Palette.accentEdge)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(course.name, style = Type.screenTitle, color = Palette.ink, modifier = Modifier.weight(1f).semantics { heading() })
-                if (item != null) {
+                if (item != null || previous != null) {
                     val favorite = code in shelf.data.favorites
                     IconButton({
                         shelf.toggle(code)
@@ -154,23 +182,66 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
             Tags(listOf(course.schedule, course.degree), Modifier.padding(top = 2.dp))
         }
 
-        val options = modalities.filter { it.modalityCode != null }.sortedBy { if (it.modalityCode == 41) -1 else it.modalityCode }
-        if (options.size > 1) {
+        if (options.size > 1 || (modality == null && options.isNotEmpty())) {
             Text("Modalidade de concorrência", style = Type.subheadline, color = Palette.inkSoft)
-            ChipPicker("Modalidade de concorrência", options.map { it.modalityCode to it.shortName }, modality?.modalityCode) { preferred = it }
+            ChipPicker(
+                label = "Modalidade de concorrência",
+                options = options.map { it.modalityCode to it.shortName },
+                selection = modality?.modalityCode,
+                wrap = true,
+            ) { value ->
+                options.firstOrNull { it.modalityCode == value }?.let { chosen ->
+                    preferred = chosen.modalityCode
+                    preferredFamily = chosen.family
+                    preferredLabel = chosen.shortName
+                    manual = true
+                }
+            }
+            if (missingFamily) {
+                Text(
+                    "${preferredLabel ?: "A modalidade escolhida"} não está disponível em $edition. Escolha outra modalidade ou volte para uma edição compatível.",
+                    style = Type.subheadline,
+                    color = Palette.accentEdge,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        } else if (selected != null && options.isEmpty()) {
+            Text("Modalidade de concorrência", style = Type.subheadline, color = Palette.inkSoft)
+            Text(
+                "Não há modalidades com código oficial disponível nesta edição.",
+                style = Type.subheadline,
+                color = Palette.accentEdge,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
-        key(editionId, modality?.modalityCode) {
-            VerdictCard(verdict, edition, average?.let(Format::score) ?: "–", cutoff?.let(Format::score) ?: "–",
-                modality?.shortName ?: "esta modalidade", scores.complete, if (showHeart) Pose.Love else pose)
+        if (modality != null) {
+            key(editionId, modality.modalityCode) {
+                VerdictCard(verdict, edition, average?.let(Format::score) ?: "–", cutoff?.let(Format::score) ?: "–",
+                    modality.shortName, scores.complete, if (showHeart) Pose.Love else pose)
+            }
+            FootnoteText("${modality.kind} · $edition · ${modality.modalityName}")
         }
-        if (modality != null) FootnoteText("${modality.kind} · $edition · ${modality.modalityName}")
         if (pose == Pose.Bell) FootnoteText("O corte mudou desde a última consulta.")
         if (average != null && cutoff != null && weights != null) SoftButton("Planejar meus pontos") { showPlan = true }
         if (scores.complete && shelf.data.recent.size >= 2) SoftButton("Comparar opções") { comparing = true }
         modality?.modalityCode?.let { FollowCourseButton(code, it, modality.shortName) }
 
         if (editions.size > 1) {
-            ChipPicker("Edição do SISU", editions.map { it.id to label(it) }, editionId, onEdition)
+            ChipPicker(
+                label = "Edição do SISU",
+                options = editions.map { it.id to label(it) },
+                selection = editionId,
+                wrap = true,
+            ) { targetId ->
+                val target = editions.firstOrNull { it.id == targetId } ?: return@ChipPicker
+                target.resolve(preferred, preferredFamily)?.let {
+                    preferred = it.modalityCode
+                    preferredFamily = it.family
+                    preferredLabel = it.shortName
+                }
+                manual = true
+                onEdition(targetId)
+            }
         }
 
         if (weights != null) {
@@ -193,19 +264,40 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
         if (modalities.isNotEmpty()) {
             Text("Todas as modalidades em $edition", style = Type.headline, color = Palette.ink, modifier = Modifier.padding(top = Space.s))
             Column(Modifier.card(0.dp).padding(horizontal = Space.l)) {
-                modalities.forEachIndexed { i, modality ->
+                modalities.forEachIndexed { i, row ->
                     if (i > 0) HorizontalDivider(color = Palette.track)
                     Row(Modifier.padding(vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(modality.modalityName, style = Type.subheadline, color = Palette.ink)
-                            modality.vacancies?.let {
+                            Text(
+                                row.shortName,
+                                style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                                color = Palette.ink,
+                            )
+                            if (row.showsOfficialName) {
+                                Text(
+                                    row.modalityName,
+                                    style = Type.footnote,
+                                    color = Palette.inkSoft,
+                                )
+                            }
+                            row.vacancies?.let {
                                 Text(if (it == 1) "1 vaga" else "$it vagas", style = Type.caption, color = Palette.inkSoft)
+                            }
+                            if (
+                                row.modalityCode != null &&
+                                row.modalityCode == modality?.modalityCode
+                            ) {
+                                Text(
+                                    "Sua modalidade",
+                                    style = Type.caption,
+                                    color = Palette.accentEdge,
+                                )
                             }
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            Text(modality.effectiveCut?.let(Format::score) ?: "–", style = Type.headline.copy(fontFeatureSettings = "tnum"), color = Palette.ink)
+                            Text(row.effectiveCut?.let(Format::score) ?: "–", style = Type.headline.copy(fontFeatureSettings = "tnum"), color = Palette.ink)
                             // Under a minimum the student is out of every modality, so no green badge.
-                            val cut = modality.effectiveCut
+                            val cut = row.effectiveCut
                             if (average != null && cut != null && issues.isEmpty()) DifferenceBadge(Scores.difference(average, cut))
                         }
                     }

@@ -98,7 +98,18 @@ function getRelevance(indexed: IndexedCourse, query: string): number {
   return 8
 }
 
+export function compareCourseAvailability(
+  left: Pick<CourseSearchItem, 'oferta_ultima_edicao'>,
+  right: Pick<CourseSearchItem, 'oferta_ultima_edicao'>,
+): number {
+  return Number(left.oferta_ultima_edicao === false)
+    - Number(right.oferta_ultima_edicao === false)
+}
+
 function compareIndexedCourses(left: IndexedCourse, right: IndexedCourse, query: string): number {
+  const availability = compareCourseAvailability(left.course, right.course)
+  if (availability !== 0) return availability
+
   const relevance = getRelevance(left, query) - getRelevance(right, query)
   if (relevance !== 0) return relevance
 

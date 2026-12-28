@@ -21,6 +21,11 @@ import {
 } from 'lucide-react';
 import { useScores } from '../context/ScoreContext';
 import { useModality } from '../context/ModalityContext';
+import {
+  formatModalityOptionLabel,
+  sortModalitiesCanonically,
+  type ModalityOption,
+} from '../utils/modality';
 import { calculateWeightedScore, type CourseWeights, type Scores, validateScores } from '../lib/score-core';
 import { closestPassing, passableCourses } from '../lib/course-compare';
 import { getEffectiveCutoff, selectLatestReference } from '../lib/course-selection';
@@ -198,11 +203,6 @@ interface CourseApiResponse {
   provenance: CourseProvenance;
 }
 
-interface AvailableModality {
-  id: string;
-  name: string;
-}
-
 interface CoursePreview {
   id: number;
   code: number;
@@ -223,7 +223,7 @@ interface CoursePreview {
   activeData: YearCutScore;
   reference: CourseReference;
   verification: VerificationStatus;
-  availableModalities: AvailableModality[];
+  availableModalities: ModalityOption[];
 }
 
 interface CourseData {
@@ -310,7 +310,7 @@ function toCalculationWeights(weights: EnemWeights | null): CourseWeights | null
   };
 }
 
-function getAvailableModalities(references: CourseReference[]): AvailableModality[] {
+function getAvailableModalities(references: CourseReference[]): ModalityOption[] {
   const editions = references.map(reference => reference.edition);
   const latestEdition = editions.length > 0 ? Math.max(...editions) : null;
   if (latestEdition === null) return [];
@@ -326,8 +326,9 @@ function getAvailableModalities(references: CourseReference[]): AvailableModalit
     }
   }
 
-  return Array.from(unique, ([id, name]) => ({ id, name }))
-    .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
+  return sortModalitiesCanonically(
+    Array.from(unique, ([id, name]) => ({ id, name })),
+  );
 }
 
 function toCourseDetailData(data: CourseApiResponse): CourseData {
@@ -441,7 +442,7 @@ export default function Home() {
   });
   const [courseResponse, setCourseResponse] = useState<CourseApiResponse | null>(null);
   const [coursePreview, setCoursePreview] = useState<CoursePreview | null>(null);
-  const [availableModalities, setAvailableModalities] = useState<AvailableModality[]>([]);
+  const [availableModalities, setAvailableModalities] = useState<ModalityOption[]>([]);
   const [systemStats, setSystemStats] = useState({
     totalCourses: 0,
     totalUniversities: 0,
@@ -1352,7 +1353,9 @@ export default function Home() {
                       >
                         <option value="">Selecione a modalidade</option>
                         {availableModalities.map(modality => (
-                          <option key={modality.id} value={modality.id}>{modality.name}</option>
+                          <option key={modality.id} value={modality.id}>
+                            {formatModalityOptionLabel(modality)}
+                          </option>
                         ))}
                       </select>
                       <ChevronDown size={18} aria-hidden="true" />

@@ -86,9 +86,12 @@ test('groupCoursesByUniversity groups, sorts and ignores courses without institu
   assert.equal(groups[0].slug, 'universidade-federal-de-sao-paulo')
 })
 
-test('referencesForEdition puts ampla concorrência first', () => {
+test('referencesForEdition follows the canonical modality order', () => {
   const references = [
+    reference({ modalityId: '689', modalityOfficialName: 'Candidatos quilombolas' }),
     reference({ modalityId: '687', modalityOfficialName: 'Candidatos de escola pública' }),
+    reference({ modalityId: '682', modalityOfficialName: 'Candidatos pretos, pardos ou indígenas' }),
+    reference({ modalityId: '686', modalityOfficialName: 'Candidatos com renda familiar' }),
     reference(),
     reference({ edition: 2025, cutoff: 710.85 }),
   ]
@@ -96,7 +99,7 @@ test('referencesForEdition puts ampla concorrência first', () => {
   assert.equal(latestEdition(references), 2026)
   assert.deepEqual(
     referencesForEdition(references, 2026).map(item => item.modalityId),
-    ['41', '687'],
+    ['41', '686', '682', '687', '689'],
   )
 })
 

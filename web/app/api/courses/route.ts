@@ -77,6 +77,7 @@ async function enrichSearchItems(courses: CourseSearchItem[]): Promise<CourseSea
       state: course.state,
       degree: course.degree,
       schedule: course.schedule,
+      oferta_ultima_edicao: course.oferta_ultima_edicao,
       universityAcronym: resolveUniversityAcronym(course.university),
       weightSummary: summarizeWeights(weights),
       weights: weights

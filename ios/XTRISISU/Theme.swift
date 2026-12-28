@@ -236,36 +236,133 @@ struct Tags: View {
     private var tags: some View { ForEach(texts, id: \.self) { Tag($0) } }
 }
 
-/// A row of chips where one is chosen; it scrolls sideways when they do not fit.
+/// Chips flow onto new lines when they do not fit, so no option is hidden off screen.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = Space.s
+
+    private func arrange(
+        width: CGFloat?,
+        subviews: Subviews
+    ) -> (size: CGSize, frames: [CGRect]) {
+        let limit = max(0, width ?? .greatestFiniteMagnitude)
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+        var frames: [CGRect] = []
+
+        for view in subviews {
+            let ideal = view.sizeThatFits(.unspecified)
+            let proposedWidth = min(ideal.width, limit)
+            let size = view.sizeThatFits(
+                ProposedViewSize(width: proposedWidth, height: nil)
+            )
+
+            if x > 0 && x + size.width > limit {
+                x = 0
+                y += lineHeight + spacing
+                lineHeight = 0
+            }
+
+            frames.append(
+                CGRect(origin: CGPoint(x: x, y: y), size: size)
+            )
+
+            usedWidth = max(usedWidth, x + size.width)
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+
+        return (
+            CGSize(
+                width: width ?? usedWidth,
+                height: y + lineHeight
+            ),
+            frames
+        )
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let width = proposal.width.flatMap {
+            $0.isFinite ? $0 : nil
+        }
+        return arrange(width: width, subviews: subviews).size
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let result = arrange(
+            width: bounds.width,
+            subviews: subviews
+        )
+
+        for (index, frame) in result.frames.enumerated() {
+            subviews[index].place(
+                at: CGPoint(
+                    x: bounds.minX + frame.minX,
+                    y: bounds.minY + frame.minY
+                ),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+}
+
+/// A row of chips where one is chosen; it wraps or scrolls sideways when they do not fit.
 struct ChipPicker<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, title: String)]
     @Binding var selection: Value
     var reactsWithMascot = false
+    var wrap = false
+
+    @ViewBuilder private var chips: some View {
+        ForEach(options, id: \.value) { option in
+            let selected = option.value == selection
+            Button {
+                guard !selected else { return }
+                selection = option.value
+                if !reactsWithMascot { Feedback.shared.play(.select) }
+            } label: {
+                Text(option.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(selected ? .white : Theme.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Space.l)
+                    .padding(.vertical, Space.s)
+                    .frame(minHeight: 44)
+                    .background(selected ? Theme.navy : Theme.track, in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: Space.s) {
-                ForEach(options, id: \.value) { option in
-                    let selected = option.value == selection
-                    Button {
-                        guard !selected else { return }
-                        selection = option.value
-                        if !reactsWithMascot { Feedback.shared.play(.select) }
-                    } label: {
-                        Text(option.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(selected ? .white : Theme.ink)
-                            .padding(.horizontal, Space.l)
-                            .frame(minHeight: 44)
-                            .background(selected ? Theme.navy : Theme.track, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+        Group {
+            if wrap {
+                FlowLayout(spacing: Space.s) {
+                    chips
                 }
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: Space.s) {
+                        chips
+                    }
+                }
+                .scrollIndicators(.hidden)
             }
         }
-        .scrollIndicators(.hidden)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }

@@ -6,7 +6,9 @@ import { GET as getCourseStatistics } from '../app/api/courses/[code]/statistics
 import {
   buildCourseStatistics,
   getModalityFamily,
+  resolveModalityRows,
   resolveStatisticsModality,
+  selectModalityEditionRows,
   type ApprovedScoreRow,
 } from '../lib/course-statistics'
 import { supabase, type Course, type CutScore } from '../lib/supabase'
@@ -255,4 +257,136 @@ test('rota seleciona somente campos não nominais e preserva o erro sem fallback
     supabase.getLatestCutScores = originalGetLatestCutScores
     supabase.request = originalRequest
   }
+})
+
+const L1_NAME = 'Candidatos com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.'
+const QUILOMBOLA_INCOME_NAME = 'Candidatos autodeclarados quilombolas, com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.'
+const QUILOMBOLA_NAME = 'Candidatos autodeclarados quilombolas que, independentemente da renda, tenham cursado integralmente o ensino médio em escolas públicas.'
+
+test('reúne a mesma família L1 entre 2019 e 2026 sem incluir outras modalidades', () => {
+  const l1Codes = [
+    [2026, 686],
+    [2025, 686],
+    [2024, 612],
+    [2023, 249],
+    [2022, 249],
+    [2021, 249],
+    [2020, 249],
+    [2019, 249],
+  ] as const
+  let id = 1
+  const scores: CutScore[] = l1Codes.map(([year, modality_code]) => cut({
+    id: id++,
+    year,
+    modality_code,
+    modality_name: L1_NAME,
+  }))
+  scores.push(
+    cut({ id: id++, year: 2026, modality_code: 41, modality_name: 'Ampla concorrência' }),
+    cut({ id: id++, year: 2025, modality_code: 689, modality_name: QUILOMBOLA_INCOME_NAME }),
+    cut({ id: id++, year: 2024, modality_code: 699, modality_name: QUILOMBOLA_NAME }),
+    cut({ id: id++, year: 2023, modality_code: 690, modality_name: 'Candidatos autodeclarados pretos ou pardos, com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.' }),
+    cut({ id: id++, year: 2022, modality_code: 691, modality_name: 'Candidatos autodeclarados indígenas, com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.' }),
+    cut({ id: id++, year: 2021, modality_code: 816, modality_name: 'Candidatos com deficiência (Ampla concorrência)' }),
+  )
+
+  const resolved = resolveStatisticsModality(scores, '686')
+  assert.ok(resolved)
+  assert.deepEqual(
+    resolved.rows.map(row => row.year).sort((a, b) => b - a),
+    [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019],
+  )
+  assert.deepEqual(
+    Array.from(resolved.compatibleModalityCodes).sort((a, b) => a - b),
+    [249, 612, 686],
+  )
+  for (const excluded of [41, 689, 699, 690, 691, 816]) {
+    assert.equal(resolved.rows.some(row => row.modality_code === excluded), false)
+  }
+})
+
+test('separa as duas famílias quilombolas e nunca as confunde com L1', () => {
+  const scores = [
+    cut({ id: 1, year: 2026, modality_code: 689, modality_name: QUILOMBOLA_INCOME_NAME }),
+    cut({ id: 2, year: 2024, modality_code: 615, modality_name: QUILOMBOLA_INCOME_NAME }),
+    cut({ id: 3, year: 2026, modality_code: 699, modality_name: QUILOMBOLA_NAME }),
+    cut({ id: 4, year: 2024, modality_code: 622, modality_name: QUILOMBOLA_NAME }),
+    cut({ id: 5, year: 2023, modality_code: 249, modality_name: L1_NAME }),
+    cut({ id: 6, year: 2023, modality_code: 686, modality_name: L1_NAME }),
+  ]
+
+  const withIncome = resolveStatisticsModality(scores, '689')
+  assert.ok(withIncome)
+  assert.equal(withIncome.modality.family, 'public-school-low-income-quilombola')
+  assert.deepEqual(Array.from(withIncome.compatibleModalityCodes).sort((a, b) => a - b), [615, 689])
+
+  const withoutIncome = resolveStatisticsModality(scores, '699')
+  assert.ok(withoutIncome)
+  assert.equal(withoutIncome.modality.family, 'public-school-quilombola')
+  assert.deepEqual(Array.from(withoutIncome.compatibleModalityCodes).sort((a, b) => a - b), [622, 699])
+})
+
+test('código desconhecido só reúne o próprio id', () => {
+  const scores = [
+    cut({ id: 1, modality_code: 900, modality_name: 'Ação afirmativa própria' }),
+    cut({ id: 2, modality_code: 901, modality_name: 'Ação afirmativa própria' }),
+  ]
+
+  const resolved = resolveStatisticsModality(scores, '900')
+  assert.ok(resolved)
+  assert.equal(resolved.modality.family, 'unknown')
+  assert.deepEqual(Array.from(resolved.compatibleModalityCodes), [900])
+  assert.equal(resolved.rows.length, 1)
+})
+
+test('não inventa família sem a âncora exata mesmo com equivalente histórico', () => {
+  assert.equal(resolveStatisticsModality([
+    cut({ id: 1, year: 2024, modality_code: 612, modality_name: L1_NAME }),
+    cut({ id: 2, year: 2023, modality_code: 249, modality_name: L1_NAME }),
+  ], '686'), null)
+})
+
+test('resolve e seleciona edições preservando os dois semestres', () => {
+  const rows = [
+    { year: 2023, semester: 2, code: 249, name: L1_NAME, cut: 650, capturedAt: '2026-01-01T00:00:00.000Z' },
+    { year: 2023, semester: 2, code: 249, name: L1_NAME, cut: 700, capturedAt: '2025-01-01T00:00:00.000Z' },
+    { year: 2023, semester: 1, code: 249, name: L1_NAME, cut: 640, capturedAt: '2026-01-01T00:00:00.000Z' },
+  ]
+  const identity = (row: typeof rows[number]) => ({ code: row.code, name: row.name })
+
+  const resolved = resolveModalityRows(rows, '249', identity)
+  assert.equal(resolved.length, 3)
+
+  const editions = selectModalityEditionRows(resolved, '249', row => ({
+    ...identity(row),
+    year: row.year,
+    semester: row.semester,
+    capturedAt: row.capturedAt,
+  }))
+  assert.deepEqual(
+    editions.map(row => `${row.year}/${row.semester}:${row.cut}`),
+    ['2023/2:650', '2023/1:640'],
+  )
+})
+
+test('código exato prevalece sobre equivalente na mesma edição e captura mais recente vence', () => {
+  const rows = [
+    { year: 2026, semester: 1, code: 612, name: L1_NAME, cut: 900, capturedAt: '2026-02-01T00:00:00.000Z' },
+    { year: 2026, semester: 1, code: 686, name: L1_NAME, cut: 700, capturedAt: '2026-01-01T00:00:00.000Z' },
+    { year: 2025, semester: 1, code: 686, name: L1_NAME, cut: 650, capturedAt: '2025-02-01T00:00:00.000Z' },
+    { year: 2025, semester: 1, code: 686, name: L1_NAME, cut: 800, capturedAt: '2025-01-01T00:00:00.000Z' },
+  ]
+
+  const editions = selectModalityEditionRows(rows, '686', row => ({
+    code: row.code,
+    name: row.name,
+    year: row.year,
+    semester: row.semester,
+    capturedAt: row.capturedAt,
+  }))
+
+  assert.deepEqual(
+    editions.map(row => `${row.year}:${row.code}:${row.cut}`),
+    ['2026:686:700', '2025:686:650'],
+  )
 })

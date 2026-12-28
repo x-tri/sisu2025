@@ -84,6 +84,7 @@ export interface CourseSearchItem {
   state: string | null
   degree: string | null
   schedule: string | null
+  oferta_ultima_edicao?: boolean | null
   universityAcronym?: string | null
   weightSummary?: string | null
   weights?: CourseWeightVector | null

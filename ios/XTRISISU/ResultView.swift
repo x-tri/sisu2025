@@ -20,6 +20,8 @@ struct ResultView: View {
     @State private var failed = false
     @State private var editionID: Int?
     @State private var modalityID: Int?
+    @State private var preferredFamily: ModalityFamily?
+    @State private var preferredLabel: String?
     @State private var consulted = Date()
     @State private var comparing = false
     @State private var planning = false
@@ -114,12 +116,91 @@ struct ResultView: View {
             let restoring = !refresh && alert == nil && !isAlert
             let target = isAlert ? Inbox.shared.currentTarget : nil
             let requested = target?.edition.flatMap { id in loaded.cutScores.first { $0.id == id } }
-            let selection = requested ?? (restoring ? loaded.cutScores.first { $0.id == saved?.edition } ?? newest : newest)
+
+            let selection: YearScores?
+            if isAlert {
+                selection = requested ?? newest
+            } else if refresh {
+                selection = editionID.flatMap { id in loaded.cutScores.first { $0.id == id } } ?? newest
+            } else if restoring, let saved,
+                      let savedEdition = loaded.cutScores.first(where: { $0.id == saved.edition }) {
+                selection = savedEdition
+            } else {
+                selection = newest
+            }
             editionID = selection?.id
-            let preferred = target?.mode ?? (refresh ? modalityID : saved?.selected)
-            modalityID = selection?.modalities.first { $0.modalityCode != nil && $0.modalityCode == preferred }?.modalityCode
-                ?? Self.defaultModality(in: selection)?.modalityCode
-            missingReference = (target?.edition != nil && requested == nil) || (target?.mode != nil && target?.mode != modalityID)
+
+            let intentCode: Int?
+            let intentFamily: ModalityFamily?
+            let intentLabel: String?
+            let exactOnly: Bool
+            if let target {
+                intentCode = target.mode
+                exactOnly = true
+                if let mode = target.mode {
+                    let name = loaded.cutScores
+                        .flatMap(\.modalities)
+                        .first { $0.modalityCode == mode }?.modalityName ?? ""
+                    intentFamily = Modality.family(code: mode, name: name)
+                    intentLabel = Modality.shortName(name, code: mode)
+                } else {
+                    intentFamily = nil
+                    intentLabel = nil
+                }
+            } else if refresh {
+                intentCode = modalityID
+                intentFamily = preferredFamily
+                intentLabel = preferredLabel
+                exactOnly = false
+            } else if restoring, let saved {
+                intentCode = saved.selected
+                exactOnly = false
+                if let selectedCode = saved.selected {
+                    let name = loaded.cutScores
+                        .flatMap(\.modalities)
+                        .first { $0.modalityCode == selectedCode }?.modalityName ?? ""
+                    intentFamily = Modality.family(code: selectedCode, name: name)
+                    intentLabel = saved.options.first { $0.code == selectedCode }?.name
+                        ?? Modality.shortName(name, code: selectedCode)
+                } else {
+                    intentFamily = nil
+                    intentLabel = nil
+                }
+            } else {
+                intentCode = nil
+                intentFamily = nil
+                intentLabel = nil
+                exactOnly = false
+            }
+
+            if intentCode != nil || intentFamily != nil {
+                if let resolved = selection?.resolve(
+                    preferredCode: intentCode,
+                    preferredFamily: exactOnly ? nil : intentFamily
+                ) {
+                    modalityID = resolved.modalityCode
+                    preferredFamily = resolved.family
+                    preferredLabel = resolved.shortName
+                } else {
+                    modalityID = intentCode
+                    preferredFamily = exactOnly ? nil : intentFamily
+                    preferredLabel = intentLabel
+                }
+            } else if let initial = selection?.initialModality {
+                modalityID = initial.modalityCode
+                preferredFamily = initial.family
+                preferredLabel = initial.shortName
+            } else {
+                modalityID = nil
+                preferredFamily = nil
+                preferredLabel = nil
+            }
+
+            let alertResolved = target?.mode.flatMap { mode in
+                selection?.pickableModalities.first { $0.modalityCode == mode }
+            }
+            missingReference = (target?.edition != nil && requested == nil)
+                || (target?.mode != nil && alertResolved == nil)
             if (changed || isAlert) && !missingReference { rememberSelection(loaded) }
             if changed || isAlert {
                 notified = true
@@ -135,27 +216,29 @@ struct ResultView: View {
 
     private func rememberSelection(_ detail: CourseDetail) {
         let result = resultData(detail)
-        guard let year = result.selected else { return }
-        let record = Simulation(code: code, course: detail.course, year: year, modality: result.modality,
+        guard let year = result.selected,
+              let modality = result.modality,
+              modality.modalityCode != nil
+        else { return }
+        let record = Simulation(code: code, course: detail.course, year: year, modality: modality,
                                 weights: result.weights, consulted: consulted,
                                 previous: shelf.data.recent.first { $0.id == code })
         shelf.record(record, university: detail.course.university, complete: scores.complete, verdict: result.verdict)
     }
 
     private func respond(_ detail: CourseDetail) {
+        let data = resultData(detail)
+        guard data.modality?.modalityCode != nil else {
+            notice = nil
+            reaction = nil
+            return
+        }
         rememberSelection(detail)
         notice = nil
-        reaction = shelf.reaction(code: code, verdict: resultData(detail).verdict)
+        reaction = shelf.reaction(code: code, verdict: data.verdict)
         pulse += 1
         if let reaction { Feedback.shared.play(reaction.cue) }
         else if pulse > 1 { Feedback.shared.play(.select) }
-    }
-
-    private static func defaultModality(in edition: YearScores?) -> Modality? {
-        guard let edition else { return nil }
-        return edition.modalities.first { $0.modalityCode == 41 }
-            ?? edition.modalities.first { $0.effectiveCut != nil }
-            ?? edition.modalities.first
     }
 
     @ViewBuilder
@@ -168,17 +251,15 @@ struct ResultView: View {
                 ? "\(edition.year)/\(edition.semester ?? 1)" : String(edition.year)
         }
         let edition = data.selected.map(label) ?? "–"
-        // Ampla first, then the quota codes in their SISU order.
-        let pickable = (data.selected?.modalities ?? [])
-            .filter { $0.modalityCode != nil }
-            .sorted { a, b in
-                if a.modalityCode == b.modalityCode { return a.modalityName < b.modalityName }
-                if a.modalityCode == 41 { return true }
-                if b.modalityCode == 41 { return false }
-                return (a.modalityCode ?? 0) < (b.modalityCode ?? 0)
-            }
+        let modalities = data.selected?.orderedModalities ?? []
+        let pickable = modalities.filter { $0.modalityCode != nil }
         let modality = data.modality
         let partials = modality?.partials ?? []
+        let familyUnavailable = !missingReference
+            && data.selected != nil
+            && modality == nil
+            && !pickable.isEmpty
+        let noOfficialCode = data.selected != nil && pickable.isEmpty
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
@@ -195,17 +276,39 @@ struct ResultView: View {
                     Tags([course.schedule, course.degree]).padding(.top, 2)
                 }
 
-                if pickable.count > 1 {
+                if pickable.count > 1 || (modality == nil && !pickable.isEmpty) {
                     VStack(alignment: .leading, spacing: Space.xs) {
                         Text("Modalidade de concorrência")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.inkSoft)
                         ChipPicker(label: "Modalidade de concorrência",
                                    options: pickable.map { (value: $0.modalityCode, title: $0.shortName) },
-                                   selection: Binding(get: { modality?.modalityCode }, set: {
-                                       modalityID = $0
+                                   selection: Binding(get: { modality?.modalityCode }, set: { newValue in
+                                       guard let chosen = pickable.first(where: {
+                                           $0.modalityCode == newValue
+                                       }) else { return }
+                                       modalityID = chosen.modalityCode
+                                       preferredFamily = chosen.family
+                                       preferredLabel = chosen.shortName
+                                       missingReference = false
                                        respond(detail)
-                                   }), reactsWithMascot: true)
+                                   }), reactsWithMascot: true, wrap: true)
+                        if familyUnavailable {
+                            Text("\(preferredLabel ?? "A modalidade escolhida") não está disponível em \(edition). Escolha outra modalidade ou volte para uma edição compatível.")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.accentEdge)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                } else if noOfficialCode {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text("Modalidade de concorrência")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.inkSoft)
+                        Text("Não há modalidades com código oficial disponível nesta edição.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.accentEdge)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -213,18 +316,20 @@ struct ResultView: View {
                     Button("Não foi possível atualizar. Tentar de novo") { Feedback.shared.play(.press); Task { await load() } }
                         .buttonStyle(SoftButtonStyle())
                 }
-                VerdictCard(verdict: data.verdict, edition: edition,
-                            modalityName: modality?.shortName ?? "ampla concorrência",
-                            average: data.average?.score ?? "–", cutoff: data.cutoff?.score ?? "–",
-                            pose: reaction, pulse: pulse, complete: scores.complete,
-                            tip: data.guidance)
+                if let modality {
+                    VerdictCard(verdict: data.verdict, edition: edition,
+                                modalityName: modality.shortName,
+                                average: data.average?.score ?? "–", cutoff: data.cutoff?.score ?? "–",
+                                pose: reaction, pulse: pulse, complete: scores.complete,
+                                tip: data.guidance)
 
-                ReferenceNote(reference: modality?.reference,
-                              modalityName: modality?.shortName ?? "ampla concorrência",
-                              edition: edition)
+                    ReferenceNote(reference: modality.reference,
+                                  modalityName: modality.shortName,
+                                  edition: edition)
+                }
 
                 if let item = shelf.data.recent.first(where: { $0.id == code }), scores.complete {
-                    if let cut = data.cutoff, let weights = data.weights, data.average != nil {
+                    if let modality, let cut = modality.effectiveCut, let weights = data.weights, data.average != nil {
                         Button { Feedback.shared.play(.press); planning = true } label: {
                             Label("Planejar meus pontos", systemImage: "target")
                         }.buttonStyle(SoftButtonStyle())
@@ -244,12 +349,21 @@ struct ResultView: View {
                     ChipPicker(label: "Edição do SISU", options: data.editions.map { (Int?.some($0.id), label($0)) },
                                selection: Binding(get: { editionID }, set: { value in
                                    guard let selected = data.editions.first(where: { $0.id == value }) else { return }
-                                   editionID = value
-                                   if !selected.modalities.contains(where: { $0.modalityCode != nil && $0.modalityCode == modalityID }) {
-                                       modalityID = Self.defaultModality(in: selected)?.modalityCode
+                                   editionID = selected.id
+                                   missingReference = false
+                                   if let resolved = selected.resolve(
+                                       preferredCode: modalityID,
+                                       preferredFamily: preferredFamily
+                                   ) {
+                                       modalityID = resolved.modalityCode
+                                       preferredFamily = resolved.family
+                                       preferredLabel = resolved.shortName
+                                       respond(detail)
+                                   } else {
+                                       reaction = nil
+                                       notice = nil
                                    }
-                                   respond(detail)
-                               }), reactsWithMascot: true)
+                               }), reactsWithMascot: true, wrap: true)
                 }
 
                 if let weights = data.weights {
@@ -276,14 +390,23 @@ struct ResultView: View {
                     .card(padding: 0)
                 }
 
-                if let modalities = data.selected?.modalities, !modalities.isEmpty {
+                if !modalities.isEmpty {
                     Text("Todas as modalidades em \(edition)").font(.headline).padding(.top, Space.s)
                     VStack(spacing: 0) {
                         ForEach(Array(modalities.enumerated()), id: \.element.id) { index, modality in
                             if index > 0 { Divider() }
                             HStack(alignment: .top, spacing: Space.m) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(modality.modalityName).font(.subheadline)
+                                    Text(modality.shortName)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if modality.showsOfficialName {
+                                        Text(modality.modalityName)
+                                            .font(.footnote)
+                                            .foregroundStyle(Theme.inkSoft)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                     if let vacancies = modality.vacancies {
                                         Text(vacancies == 1 ? "1 vaga" : "\(vacancies) vagas").font(.caption).foregroundStyle(Theme.inkSoft)
                                     }
@@ -358,12 +481,10 @@ struct ResultView: View {
     private func resultData(_ detail: CourseDetail) -> ResultData {
         let editions = detail.cutScores.sorted { $0.id > $1.id }
         let selected = editions.first { $0.id == editionID } ?? editions.first
-        let modalities = selected?.modalities ?? []
-        let exact = modalityID.flatMap { id in modalities.first { $0.modalityCode == id } }
-        let modality = exact
-            ?? modalities.first { $0.modalityCode == 41 }
-            ?? modalities.first { $0.effectiveCut != nil }
-            ?? modalities.first
+        let modality = selected?.resolve(
+            preferredCode: modalityID,
+            preferredFamily: preferredFamily
+        )
         // Weights change between editions, so a cut score is only compared with its own edition's.
         let weights = detail.weightsHistory?.first {
             $0.year == selected?.year && ($0.semester ?? 1) == (selected?.semester ?? 1)

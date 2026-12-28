@@ -372,6 +372,48 @@ test('navega pelas abas do detalhe com as setas', async ({ page }) => {
   await expect(trustTab).toHaveAttribute('aria-selected', 'true');
 });
 
+test('mostra o histórico completo da família L1 com código oficial por edição', async ({ page }) => {
+  await installApiMocks(page);
+  await page.goto('/');
+  await selectVerifiedL1Course(page);
+
+  const officialModality = page.getByRole('combobox', { name: /Modalidade oficial/ });
+  await expect(officialModality.locator('option')).toHaveText([
+    'Selecione a modalidade',
+    'Ampla concorrência',
+    /^L1 · EP \+ renda · /,
+    /^Quilombola · EP \+ renda · /,
+  ]);
+
+  await page.getByRole('button', { name: 'Ver histórico e método' }).click();
+  const detailTabs = page.getByRole('tablist', { name: 'Detalhes da oferta' });
+  await detailTabs.getByRole('tab', { name: 'Informações por ano' }).click();
+
+  const yearsPanel = page.getByRole('tabpanel', { name: 'Informações por ano' });
+  await expect(yearsPanel).toContainText(
+    'O histórico reúne a mesma modalidade nas diferentes edições do SISU.',
+  );
+  await expect(yearsPanel).toContainText('2026');
+  await expect(yearsPanel).toContainText('Código 686');
+  await expect(yearsPanel).toContainText('2024');
+  await expect(yearsPanel).toContainText('Código 612');
+  await expect(yearsPanel).toContainText('2023/2');
+  await expect(yearsPanel).toContainText('2023/1');
+  await expect(yearsPanel.getByText('Código 249')).toHaveCount(2);
+  await expect(yearsPanel).toContainText(L1_MODALITY_NAME);
+  await expect(yearsPanel).not.toContainText('Código 41');
+  await expect(yearsPanel).not.toContainText('Código 689');
+  await expect(yearsPanel).not.toContainText('Quilombola');
+
+  const offerTabs = page.getByRole('tablist', { name: 'Seções da oferta' });
+  await offerTabs.getByRole('tab', { name: 'Estatísticas' }).click();
+  const statisticsSelector = page.locator('#statistics-modality');
+  await expect(statisticsSelector).toBeVisible();
+  const mainOptions = (await officialModality.locator('option').allTextContents()).slice(1);
+  const statisticsOptions = (await statisticsSelector.locator('option').allTextContents()).slice(1);
+  expect(statisticsOptions).toEqual(mainOptions);
+});
+
 test('publica a política de privacidade e a vincula no rodapé', async ({ page }) => {
   await installApiMocks(page);
   await page.goto('/politica-de-privacidade');

@@ -241,7 +241,12 @@ private fun Official(
     val rows = list.rows(stats)
     val shown = if (expanded) rows else rows.take(5)
     Column(Modifier.card(), verticalArrangement = Arrangement.spacedBy(Space.l)) {
-        ChipPicker("Ranking", OfficialList.entries.map { it to it.title }, list, onList)
+        ChipPicker(
+            "Ranking",
+            OfficialList.entries.map { it to it.title },
+            list,
+            onSelect = onList,
+        )
         Text(list.caption(stats), style = Type.subheadline, color = Palette.inkSoft)
         shown.forEach { row ->
             val code = row.code

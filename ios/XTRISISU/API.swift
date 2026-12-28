@@ -385,37 +385,246 @@ struct Modality: Decodable, Identifiable {
         return partials.last?.score
     }
 
-    static let shortNames: [Int: String] = [
-        41: "Ampla concorrência",
-        686: "L1 · EP + renda",
-        682: "L2 · EP + renda + PPI",
-        687: "L5 · EP",
-        683: "L6 · EP + PPI",
-        685: "L9 · EP + renda + PcD",
-        684: "L13 · EP + PcD",
-        689: "Quilombola · EP + renda",
-    ]
-
     /// The official modality names are long; the chips need the short label students know.
     static func shortName(_ name: String, code: Int? = nil) -> String {
-        if let code, let short = shortNames[code] { return short }
-        if name.contains("Ampla concorrência") {
-            return name.localizedCaseInsensitiveContains("deficiência") ? "PcD · ampla" : "Ampla concorrência"
+        let family = Self.family(code: code, name: name)
+        if let short = Self.shortName(for: family) { return short }
+
+        let official = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if official.isEmpty {
+            if let code { return "Modalidade \(code)" }
+            return "Modalidade não informada"
         }
-        if let range = name.range(of: #"\(L\d+\)"#, options: .regularExpression) {
-            return String(name[range].dropFirst().dropLast())
+
+        if let range = official.range(of: #"\(L\d+\)"#, options: .regularExpression) {
+            return String(official[range].dropFirst().dropLast())
         }
-        let lower = name.lowercased()
-        if lower.contains("quilomb") { return "Quilombola" }
-        if lower.contains("indígen") || lower.contains("indigen") { return "Indígena" }
-        if lower.contains("trans") { return "Trans" }
-        if lower.contains("cigan") { return "Cigano" }
-        if lower.contains("rural") { return "Rural" }
-        if lower.contains("defici") { return "PcD" }
-        return name
+
+        let normalized = Self.normalizedText(official)
+        if normalized.contains("quilomb") { return "Quilombola" }
+        if normalized.contains("indigen") { return "Indígena" }
+        if normalized.contains("trans") { return "Trans" }
+        if normalized.contains("cigano") { return "Cigano" }
+        if normalized.contains("rural") || normalized.contains("educacao do campo") { return "Rural" }
+        if normalized.contains("defici") { return "PcD" }
+        return official
     }
 
     var shortName: String { Self.shortName(modalityName, code: modalityCode) }
+}
+
+enum ModalityFamily: Hashable {
+    case ampla
+    case l1, l2, l5, l6, l9, l10, l13, l14
+    case quilombolaIncome, quilombola
+    case ppIncome, pp
+    case indigenousIncome, indigenous
+    case broadPcd
+    case institutionalPcd
+    case unknown
+}
+
+extension Modality {
+    private static let comparisonLocale = Locale(identifier: "pt_BR")
+
+    private struct Dimensions {
+        let name: String
+        let pcd: Bool
+        let quilombola: Bool
+        let pp: Bool
+        let indigenous: Bool
+        let ppi: Bool
+        let lowIncome: Bool
+        let publicSchool: Bool
+        let ampla: Bool
+        let institutionalPcd: Bool
+        let specificQuota: Bool
+    }
+
+    static func normalizedText(_ value: String) -> String {
+        value
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: comparisonLocale)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func dimensions(_ value: String) -> Dimensions {
+        let name = normalizedText(value)
+        let pcd = name.range(of: #"\bpcd\b"#, options: .regularExpression) != nil
+            || name.contains("deficiencia")
+        let quilombola = name.contains("quilomb")
+        let pp = name.contains("pretos") && name.contains("pardos")
+        let indigenous = name.contains("indigen")
+        let ppi = pp && indigenous
+        let independent = name.contains("independentemente") || name.contains("independente de renda")
+        let lowIncome = !independent && (
+            name.contains("baixa renda")
+            || name.contains("renda familiar bruta per capita igual ou inferior")
+            || name.range(of: #"\b1(?:[,\.]5)?\s*salario"#, options: .regularExpression) != nil
+        )
+        let publicSchool = name.contains("ensino medio em escolas publicas")
+            || name.contains("ensino medio em escola publica")
+            || name.contains("tenham cursado integralmente o ensino medio na rede publica")
+        let ampla = name.contains("ampla concorrencia")
+        let institutionalPcd = pcd
+            && !publicSchool
+            && (
+                name.contains("rede de ensino privada ou publica")
+                || name.contains("rede privada ou publica")
+            )
+        let specificQuota = name.contains("trans")
+            || name.contains("travesti")
+            || name.contains("cigano")
+            || name.contains("refugiado")
+            || name.contains("rural")
+            || name.contains("educacao do campo")
+
+        return Dimensions(
+            name: name, pcd: pcd, quilombola: quilombola, pp: pp, indigenous: indigenous,
+            ppi: ppi, lowIncome: lowIncome, publicSchool: publicSchool, ampla: ampla,
+            institutionalPcd: institutionalPcd, specificQuota: specificQuota
+        )
+    }
+
+    static func inferStrictFamily(_ value: String) -> ModalityFamily {
+        let d = dimensions(value)
+        if d.name.isEmpty { return .unknown }
+        if d.pcd && d.ampla && !d.publicSchool { return .broadPcd }
+        if d.ampla && !d.pcd && !d.quilombola && !d.pp && !d.indigenous { return .ampla }
+        if d.institutionalPcd { return .institutionalPcd }
+        if d.specificQuota { return .unknown }
+        if !d.publicSchool { return .unknown }
+        if d.quilombola { return d.lowIncome ? .quilombolaIncome : .quilombola }
+        if d.ppi && d.pcd { return d.lowIncome ? .l10 : .l14 }
+        if d.ppi { return d.lowIncome ? .l2 : .l6 }
+        if d.pp { return d.lowIncome ? .ppIncome : .pp }
+        if d.indigenous { return d.lowIncome ? .indigenousIncome : .indigenous }
+        if d.pcd { return d.lowIncome ? .l9 : .l13 }
+        return d.lowIncome ? .l1 : .l5
+    }
+
+    static func family(code: Int?, name: String) -> ModalityFamily {
+        switch code {
+        case 41: return .ampla
+        case 686, 612, 249: return .l1
+        case 682, 608, 221: return .l2
+        case 687, 613, 289: return .l5
+        case 683, 609, 220: return .l6
+        case 685, 611, 242: return .l9
+        case 234: return .l10
+        case 684, 610, 243: return .l13
+        case 233: return .l14
+        case 689, 615: return .quilombolaIncome
+        case 699, 622: return .quilombola
+        case 690, 616, 219: return .ppIncome
+        case 692, 618, 218: return .pp
+        case 691, 617, 213: return .indigenousIncome
+        case 693, 619, 212: return .indigenous
+        case 816: return .broadPcd
+        default: return inferStrictFamily(name)
+        }
+    }
+
+    private static func shortName(for family: ModalityFamily) -> String? {
+        switch family {
+        case .ampla: return "Ampla concorrência"
+        case .l1: return "L1 · EP + renda"
+        case .l2: return "L2 · EP + renda + PPI"
+        case .l5: return "L5 · EP"
+        case .l6: return "L6 · EP + PPI"
+        case .l9: return "L9 · EP + renda + PcD"
+        case .l10: return "L10 · EP + renda + PPI + PcD"
+        case .l13: return "L13 · EP + PcD"
+        case .l14: return "L14 · EP + PPI + PcD"
+        case .quilombolaIncome: return "Quilombola · EP + renda"
+        case .quilombola: return "Quilombola · EP"
+        case .ppIncome: return "PP · EP + renda"
+        case .pp: return "PP · EP"
+        case .indigenousIncome: return "Indígena · EP + renda"
+        case .indigenous: return "Indígena · EP"
+        case .institutionalPcd: return "PcD"
+        case .broadPcd: return "PcD · ampla"
+        case .unknown: return nil
+        }
+    }
+
+    var family: ModalityFamily { Self.family(code: modalityCode, name: modalityName) }
+
+    var canonicalRank: Int {
+        switch family {
+        case .ampla: return 0
+        case .l1: return 1
+        case .l2: return 2
+        case .l5: return 3
+        case .l6: return 4
+        case .l9: return 5
+        case .l10: return 6
+        case .l13: return 7
+        case .l14: return 8
+        case .quilombolaIncome: return 9
+        case .quilombola: return 10
+        case .ppIncome, .pp, .indigenousIncome, .indigenous, .broadPcd, .institutionalPcd, .unknown:
+            return 11
+        }
+    }
+
+    static func canonicalOrder(_ lhs: Modality, _ rhs: Modality) -> Bool {
+        if lhs.canonicalRank != rhs.canonicalRank {
+            return lhs.canonicalRank < rhs.canonicalRank
+        }
+        let short = normalizedText(lhs.shortName).compare(
+            normalizedText(rhs.shortName),
+            options: [.numeric],
+            locale: comparisonLocale
+        )
+        if short != .orderedSame { return short == .orderedAscending }
+        let name = normalizedText(lhs.modalityName).compare(
+            normalizedText(rhs.modalityName),
+            options: [.numeric],
+            locale: comparisonLocale
+        )
+        if name != .orderedSame { return name == .orderedAscending }
+        return (lhs.modalityCode ?? Int.max) < (rhs.modalityCode ?? Int.max)
+    }
+
+    var showsOfficialName: Bool {
+        let official = Self.normalizedText(modalityName)
+        return !official.isEmpty && Self.normalizedText(shortName) != official
+    }
+}
+
+extension YearScores {
+    var orderedModalities: [Modality] {
+        modalities.enumerated().sorted { lhs, rhs in
+            if Modality.canonicalOrder(lhs.element, rhs.element) { return true }
+            if Modality.canonicalOrder(rhs.element, lhs.element) { return false }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    var pickableModalities: [Modality] {
+        orderedModalities.filter { $0.modalityCode != nil }
+    }
+
+    func resolve(preferredCode: Int?, preferredFamily: ModalityFamily?) -> Modality? {
+        let options = pickableModalities
+        if let preferredCode,
+           let exact = options.first(where: { $0.modalityCode == preferredCode }) {
+            return exact
+        }
+        if let preferredFamily, preferredFamily != .unknown {
+            return options.first { $0.family == preferredFamily }
+        }
+        return nil
+    }
+
+    var initialModality: Modality? {
+        let options = pickableModalities
+        return options.first { $0.modalityCode == 41 }
+            ?? options.first { $0.effectiveCut != nil }
+            ?? options.first
+    }
 }
 
 struct PartialScore: Decodable, Identifiable {

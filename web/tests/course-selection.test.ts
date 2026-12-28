@@ -63,3 +63,15 @@ test('rejeita notas de referência fora de 0 a 1000', () => {
 
   assert.deepEqual(selection, { ok: false, error: 'NO_VALID_REFERENCE' })
 })
+
+test('referência atual continua estrita mesmo com família equivalente', () => {
+  const result = selectLatestReference([
+    reference({ edition: 2024, modalityId: '612' }),
+    reference({ edition: 2023, modalityId: '249' }),
+  ], '686')
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: 'NO_REFERENCE_FOR_MODALITY',
+  })
+})

@@ -35,7 +35,7 @@ data class Simulation(
         fun make(id: Int, course: CourseInfo, year: YearScores, selected: Int?, weights: WeightSet?,
                  consulted: Long, previous: Simulation?): Simulation {
             val school = listOfNotNull(course.university, course.city, course.campus, course.schedule).joinToString(" · ")
-            val options = year.modalities.map { m ->
+            val options = year.orderedModalities.map { m ->
                 val old = previous?.takeIf { it.id == id && it.edition == year.id && m.modalityCode != null }
                     ?.options?.firstOrNull { it.code == m.modalityCode }
                 val cut = m.effectiveCut

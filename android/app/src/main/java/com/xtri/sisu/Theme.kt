@@ -299,32 +299,60 @@ fun Tags(texts: List<String?>, modifier: Modifier = Modifier) {
     }
 }
 
-/** A row of chips where one is chosen; it scrolls sideways when they do not fit. */
+/** A row of chips where one is chosen; it wraps or scrolls sideways when they do not fit. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun <T> ChipPicker(label: String, options: List<Pair<T, String>>, selection: T, onSelect: (T) -> Unit) {
+fun <T> ChipPicker(
+    label: String,
+    options: List<Pair<T, String>>,
+    selection: T,
+    wrap: Boolean = false,
+    onSelect: (T) -> Unit,
+) {
     val fx = LocalEffects.current
-    LazyRow(
-        Modifier.semantics { contentDescription = label },
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
-        items(options) { (value, title) ->
-            val selected = value == selection
-            Box(
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) Palette.navy else Palette.track)
-                    .clickable(role = Role.Tab) { fx.play(Cue.Select); onSelect(value) }
-                    .semantics { this.selected = selected }
-                    .padding(horizontal = Space.l),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    title,
-                    style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (selected) Color.White else Palette.ink,
-                )
-            }
+    val chip: @Composable (Pair<T, String>) -> Unit = { option ->
+        val (value, title) = option
+        val selected = value == selection
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (selected) Palette.navy else Palette.track)
+                .clickable(role = Role.Tab) {
+                    if (!selected) {
+                        fx.play(Cue.Select)
+                        onSelect(value)
+                    }
+                }
+                .semantics { this.selected = selected }
+                .padding(horizontal = Space.l, vertical = Space.s),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                title,
+                style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                color = if (selected) Color.White else Palette.ink,
+                textAlign = TextAlign.Center,
+                softWrap = true,
+            )
+        }
+    }
+    if (wrap) {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            options.forEach { chip(it) }
+        }
+    } else {
+        LazyRow(
+            Modifier.semantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            items(options) { chip(it) }
         }
     }
 }
