@@ -433,7 +433,6 @@ struct ResultView: View {
                 if let modality, !partials.isEmpty {
                     CutHistory(partials: partials, modality: modality, average: data.average)
                         .id("\(data.selected?.id ?? 0):\(modality.id)")
-                        .id("\(edition):\(modality.id)")
                 }
 
                 Text("A nota de corte muda a cada edição: este resultado é uma simulação, não uma garantia de vaga. Fonte: sisu.mec.gov.br, via XTRI. Valores ainda não verificados com o MEC.")

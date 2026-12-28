@@ -119,5 +119,10 @@ extension Double {
             .precision(.fractionLength(1)).locale(Locale(identifier: "pt_BR")))
     }
 
+    var scoreInput: String {
+        formatted(.number.grouping(.never)
+            .precision(.fractionLength(0...2)).locale(Locale(identifier: "pt_BR")))
+    }
+
     var gapLabel: String { self > 0 && self < 0.1 ? "menos de 0,1" : score }
 }

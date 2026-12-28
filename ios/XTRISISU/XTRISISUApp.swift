@@ -93,7 +93,7 @@ struct ScoresStep: View {
 
     private func field(_ index: Int) -> Binding<String> {
         Binding(get: {
-            drafts[index] ?? (scores.filled[index] ? scores.values[index].score : "")
+            drafts[index] ?? (scores.filled[index] ? scores.values[index].scoreInput : "")
         }, set: { text in
             drafts[index] = text
             let value = Scores.input(text)

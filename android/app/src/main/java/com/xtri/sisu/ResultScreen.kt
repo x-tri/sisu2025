@@ -143,7 +143,10 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
         if (item != null) {
             pose = shelf.record(item, course.university, scores.complete, verdict)
             fx.play(pose.cue)
-        } else pose = Pose.Idea
+        } else {
+            pose = Pose.Idea
+            showPlan = false
+        }
     }
     if (showPlan && item != null && weights != null && cutoff != null) {
         PlannerView(item, scores, weights, cutoff) { showPlan = false }
