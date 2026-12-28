@@ -1,19 +1,8 @@
 import type { CutScore } from '@/lib/supabase'
 
-export type ModalityFamily =
-  | 'broad-competition'
-  | 'public-school'
-  | 'public-school-low-income'
-  | 'public-school-ppi'
-  | 'public-school-low-income-ppi'
-  | 'public-school-pcd'
-  | 'public-school-low-income-pcd'
-  | 'public-school-ppi-pcd'
-  | 'public-school-low-income-ppi-pcd'
-  | 'public-school-quilombola'
-  | 'public-school-low-income-quilombola'
-  | 'institutional-pcd'
-  | 'unknown'
+import { getModalityFamily, type ModalityFamily } from '../utils/modality'
+export { getModalityFamily } from '../utils/modality'
+export type { ModalityFamily } from '../utils/modality'
 
 export interface ApprovedScoreRow {
   year: number
@@ -89,73 +78,6 @@ export interface ResolvedStatisticsModality {
   compatibleModalityCodes: Set<number>
 }
 
-function normalizeText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('pt-BR')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/**
- * Builds a semantic family from the official modality description.
- *
- * The dimensions are intentionally strict. Unknown descriptions never map to
- * broad competition and are therefore comparable only by their exact id.
- */
-export function getModalityFamily(modalityName: string): ModalityFamily {
-  const name = normalizeText(modalityName)
-  if (!name) return 'unknown'
-  if (name.includes('ampla concorrencia')) return 'broad-competition'
-
-  const isQuilombola = name.includes('quilombola')
-  const isPcd = name.includes('deficiencia')
-  const isPpi = name.includes('pretos')
-    && name.includes('pardos')
-    && name.includes('indigen')
-  const isLowIncome = name.includes('renda familiar bruta per capita igual ou inferior')
-    || name.includes('baixa renda')
-  const isPublicSchool = name.includes('ensino medio em escolas publicas')
-    || name.includes('ensino medio em escola publica')
-    || name.includes('tenham cursado integralmente o ensino medio na rede publica')
-
-  const isInstitutionalPcd = isPcd
-    && !isPublicSchool
-    && (
-      name.includes('rede de ensino privada ou publica')
-      || name.includes('rede privada ou publica')
-    )
-  if (isInstitutionalPcd) return 'institutional-pcd'
-  if (!isPublicSchool) return 'unknown'
-
-  if (isQuilombola) {
-    return isLowIncome
-      ? 'public-school-low-income-quilombola'
-      : 'public-school-quilombola'
-  }
-
-  if (isPpi && isPcd) {
-    return isLowIncome
-      ? 'public-school-low-income-ppi-pcd'
-      : 'public-school-ppi-pcd'
-  }
-
-  if (isPpi) {
-    return isLowIncome
-      ? 'public-school-low-income-ppi'
-      : 'public-school-ppi'
-  }
-
-  if (isPcd) {
-    return isLowIncome
-      ? 'public-school-low-income-pcd'
-      : 'public-school-pcd'
-  }
-
-  return isLowIncome ? 'public-school-low-income' : 'public-school'
-}
-
 function timestamp(value: string | null): number {
   if (!value) return Number.NEGATIVE_INFINITY
   const parsed = Date.parse(value)
@@ -171,6 +93,78 @@ function compareRows(left: CutScore, right: CutScore, requestedId: string): numb
     || right.id - left.id
 }
 
+export interface ModalityIdentity {
+  code: string | number | null
+  name: string
+}
+
+export function resolveModalityRows<T>(
+  rows: readonly T[],
+  requestedId: string,
+  identity: (row: T) => ModalityIdentity,
+): T[] {
+  if (!requestedId) return []
+
+  const anchor = rows.find(row => {
+    const { code } = identity(row)
+    return code != null && String(code) === requestedId
+  })
+
+  if (!anchor) return []
+
+  const target = identity(anchor)
+  const family = getModalityFamily(target.name, target.code)
+
+  return rows.filter(row => {
+    const { code, name } = identity(row)
+    if (code == null) return false
+    if (String(code) === requestedId) return true
+
+    return family !== 'unknown'
+      && getModalityFamily(name, code) === family
+  })
+}
+
+/**
+ * Picks one row per year/semester, preferring the exact requested code over an
+ * equivalent family code and, for duplicates of the same code, the latest capture.
+ */
+export function selectModalityEditionRows<T>(
+  rows: readonly T[],
+  requestedId: string,
+  identity: (row: T) => ModalityIdentity & {
+    year: number
+    semester?: number | null
+    capturedAt?: string | null
+  },
+): T[] {
+  const editions = new Map<string, T>()
+  for (const row of rows) {
+    const meta = identity(row)
+    const key = `${meta.year}-${meta.semester ?? 1}`
+    const existing = editions.get(key)
+    if (!existing) {
+      editions.set(key, row)
+      continue
+    }
+
+    const existingMeta = identity(existing)
+    const rowExact = String(meta.code ?? '') === requestedId
+    const existingExact = String(existingMeta.code ?? '') === requestedId
+    if (rowExact && !existingExact) {
+      editions.set(key, row)
+      continue
+    }
+    if (
+      rowExact === existingExact
+      && timestamp(meta.capturedAt ?? null) > timestamp(existingMeta.capturedAt ?? null)
+    ) {
+      editions.set(key, row)
+    }
+  }
+  return Array.from(editions.values())
+}
+
 /** Resolves an exact requested id and then its strict semantic historical family. */
 export function resolveStatisticsModality(
   scores: CutScore[],
@@ -182,11 +176,12 @@ export function resolveStatisticsModality(
   const target = exactRows[0]
   if (!target) return null
 
-  const family = getModalityFamily(target.modality_name)
-  const rows = scores.filter(score => {
-    if (String(score.modality_code ?? '') === requestedId) return true
-    return family !== 'unknown' && getModalityFamily(score.modality_name) === family
-  })
+  const sorted = [...scores].sort((left, right) => compareRows(left, right, requestedId))
+  const family = getModalityFamily(target.modality_name, target.modality_code)
+  const rows = resolveModalityRows(sorted, requestedId, score => ({
+    code: score.modality_code,
+    name: score.modality_name,
+  }))
 
   return {
     modality: {

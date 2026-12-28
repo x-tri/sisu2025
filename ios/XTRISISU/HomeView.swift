@@ -11,6 +11,11 @@ private func trendDeltaAccessibility(_ delta: Int) -> String {
 /// The entry screen: what students are simulating, the SISU in numbers, then the way into the simulator.
 struct HomeView: View {
     @Environment(Scores.self) private var scores
+    @Environment(CourseShelf.self) private var shelf
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("sisu.greeted") private var greeted = false
+    @State private var wave = false
     @State private var stats: DashboardStats?
     @State private var failed = false
     /// Numbers count up and bars grow once the data is on screen.
@@ -23,7 +28,18 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 let trending = stats?.trending.flatMap { $0.courses.count >= 3 ? $0 : nil }
-                Hero(trending: trending, grown: grown)
+                (typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 2))) {
+                    Text("Passei no SISU").font(.screenTitle).foregroundStyle(Theme.navyInk)
+                    HStack(spacing: 2) {
+                        Spacer(minLength: 0)
+                        SoundToggle().buttonStyle(.plain).foregroundStyle(Theme.navyInk)
+                        InboxBell()
+                        AwardsButton()
+                    }
+                }
+                Hero(trending: trending, grown: grown, wave: wave)
+                AwardsButton(showcase: true)
+                PersonalHome()
                 if let trending {
                     if let rate = trending.approval {
                         PassRate(rate: rate, days: trending.days, verdicts: trending.verdicts, grown: grown)
@@ -58,7 +74,7 @@ struct HomeView: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl)
                 }
-                GeneralAlertsCard().padding(.top, Space.s)
+                if Bundle.main.bundleIdentifier != "com.xtri.sisu.beta" { GeneralAlertsCard().padding(.top, Space.s) }
                 // App Review asks for the policy to be reachable from inside the app (guideline 5.1.1).
                 Link("Política de privacidade", destination: API.privacyPolicy)
                     .font(.footnote.weight(.semibold))
@@ -72,13 +88,23 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .bottomBar { NavigationLink(scores.complete ? "Simular com minhas notas" : "Simular minha nota", value: Step.scores) }
         .task { if stats == nil { await load() } }
+        .task(id: phase) {
+            guard phase == .active, !greeted else { return }
+            greeted = true
+            wave = true
+            Feedback.shared.play(.hello)
+            try? await Task.sleep(for: .seconds(1.7))
+            wave = false
+        }
     }
 
     private func load() async {
         failed = false
         do {
             stats = try await API.stats()
-            withAnimation(Motion.reveal) { grown = true }
+            // Keep the initial layout out of the count-up animation.
+            try? await Task.sleep(for: .milliseconds(35))
+            withAnimation(reduced ? nil : Motion.reveal) { grown = true }
         } catch {
             failed = true
         }
@@ -118,7 +144,7 @@ struct HomeView: View {
                 }
             }
             if rows.count > shown.count {
-                Button("Ver os \(rows.count)") { withAnimation(.snappy) { expanded = true } }
+                Button("Ver os \(rows.count)") { Feedback.shared.play(.tap); withAnimation(reduced ? nil : .snappy) { expanded = true } }
                     .buttonStyle(SoftButtonStyle())
             }
         }
@@ -198,56 +224,43 @@ private enum OfficialList: CaseIterable {
 private struct Hero: View {
     let trending: DashboardStats.Trending?
     let grown: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
+    let wave: Bool
+    @State private var details = false
+
 
     var body: some View {
         Group {
             if let trending {
-                // Centered like the podium below it; left-aligned, the title left a hole on its right.
-                VStack(spacing: Space.l) {
-                    VStack(spacing: Space.xs) {
-                        Text(trending.hasComparison
-                            ? "Em alta · \(trending.days) dias vs. \(trending.comparisonDays) anteriores"
-                            : "Em alta · últimos \(trending.days) dias")
-                            .font(.caption.weight(.bold))
-                            .textCase(.uppercase)
-                            .opacity(0.75)
+                VStack(spacing: Space.s) {
+                    VStack(spacing: Space.s) {
                         Text("O que a galera está simulando").font(.display).multilineTextAlignment(.center)
+                        Text("\(trending.students.grouped) alunos · \(trending.simulations.grouped) simulações")
+                            .font(.subheadline.bold().monospacedDigit()).foregroundStyle(Theme.medals[0])
+                            .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
-                    // The names do not fit under the steps at the accessibility text sizes: they go in a list.
-                    let listed = typeSize.isAccessibilitySize
-                    HStack(alignment: .bottom, spacing: Space.s) {
-                        PodiumColumn(rank: 2, course: trending.courses[1], height: 72, grown: grown, labeled: !listed)
-                        PodiumColumn(rank: 1, course: trending.courses[0], height: 104, grown: grown, labeled: !listed)
-                        PodiumColumn(rank: 3, course: trending.courses[2], height: 48, grown: grown, labeled: !listed)
+                    Podium(trending: trending, grown: grown, wave: wave)
+                    Divider().overlay(.white.opacity(0.22))
+                    Button { Feedback.shared.play(.tap); details.toggle() } label: {
+                        HStack {
+                            Text(trending.days == 1 ? "Último dia" : "Últimos \(trending.days) dias").opacity(0.87)
+                            Spacer(minLength: Space.s)
+                            Text("Como funciona").bold()
+                            Image(systemName: details ? "chevron.up" : "chevron.down").fontWeight(.semibold)
+                        }.font(.footnote).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityValue(details ? "Expandido" : "Recolhido")
+                    if details {
+                        Text("A porcentagem mostra quantos dos alunos simularam cada curso. Cada aluno pode simular mais de um curso." + (trending.hasComparison ? " A ordem segue a variação no número de alunos em relação aos \(trending.comparisonDays) dias anteriores. As setas mostram essa diferença em alunos, não em pontos percentuais." : ""))
+                            .font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, Space.m)
                     }
-                    if listed {
-                        VStack(alignment: .leading, spacing: Space.s) {
-                            ForEach(Array(trending.courses.prefix(3).enumerated()), id: \.element.id) { index, course in
-                                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                                    Text("\(index + 1)º").fontWeight(.heavy)
-                                    Text(course.name).frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(course.share.percent).fontWeight(.heavy).monospacedDigit()
-                                }
-                                .font(.headline)
-                            }
-                        }
-                        .accessibilityHidden(true)  // each step already says its course and share
-                    }
-                    Text("\(trending.students.grouped) alunos fizeram \(trending.simulations.grouped) simulações. A porcentagem é a parte deles que simulou cada curso." + (trending.hasComparison ? " A ordem usa a variação contra os \(trending.comparisonDays) dias anteriores." : ""))
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                        .opacity(0.8)
                 }
-                .padding(Space.xl)
+                .padding(.horizontal, Space.l).padding(.top, Space.l).padding(.bottom, Space.xs)
             } else {
                 HStack(alignment: .bottom, spacing: Space.s) {
                     VStack(alignment: .leading, spacing: Space.xs) {
-                        Text("Passei no SISU").font(.caption.weight(.bold)).textCase(.uppercase).opacity(0.75)
-                        Text("Descubra onde a sua nota passa").font(.display)
+                        Text("Onde sua nota te leva?").font(.display)
                         Text("Compare suas notas do ENEM com a nota de corte de cada curso.").font(.subheadline)
                     }
                     .padding(.bottom, Space.xl)
@@ -255,7 +268,7 @@ private struct Hero: View {
                     .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     // The bust stands on the card's bottom edge.
-                    HeroMascot().frame(width: 112)
+                    HeroMascot(wave: wave).frame(width: 112, height: 112)
                 }
                 .padding([.top, .horizontal], Space.xl)
             }
@@ -273,52 +286,61 @@ private struct Hero: View {
 /// The celebrating mascot on the navy card. Its cap is as dark as the card, so a soft light
 /// behind it keeps the outline readable.
 private struct HeroMascot: View {
+    let wave: Bool
     var body: some View {
-        Image(Mood.happy.rawValue)
-            .resizable()
-            .scaledToFit()
+        MascotButton(pose: .wave, play: wave)
             .background { Circle().fill(.white.opacity(0.35)).blur(radius: 22) }
-            .accessibilityHidden(true)
     }
 }
 
-/// One step of the podium; the mascot celebrates on the first.
-private struct PodiumColumn: View {
-    let rank: Int
-    let course: DashboardStats.Trending.Course
-    let height: CGFloat
+/// The three rows share a column order and equal widths. The tallest course name
+/// determines the height of its row, not the baseline of the podium or the figures.
+private struct Podium: View {
+    let trending: DashboardStats.Trending
     let grown: Bool
-    var labeled = true
+    let wave: Bool
+    private let order = [2, 1, 3]
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if rank == 1 { HeroMascot().frame(height: 84) }
-            UnevenRoundedRectangle(topLeadingRadius: Radius.control, topTrailingRadius: Radius.control)
-                .fill(rank == 1 ? AnyShapeStyle(Theme.medals[0]) : AnyShapeStyle(.white.opacity(rank == 2 ? 0.30 : 0.18)))
-                .frame(height: grown ? height : 6)
-                .overlay {
-                    Text("\(rank)")
-                        .font(.figure)
-                        .foregroundStyle(rank == 1 ? Theme.onMedal : .white)
-                        .opacity(grown ? 1 : 0)
-                }
-            if labeled {
-                Text(course.share.percent).font(.title3.weight(.heavy).monospacedDigit()).padding(.top, Space.s)
-                if let delta = course.delta {
-                    Text(trendDeltaLabel(delta))
-                        .font(.caption2.weight(.bold).monospacedDigit())
-                        .opacity(0.85)
-                }
-                Text(course.name)
-                    .font(.caption.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2, reservesSpace: true)
-                    .minimumScaleFactor(0.8)
+    private func row<Content: View>(alignment: VerticalAlignment = .center,
+                                    @ViewBuilder cell: @escaping (Int, DashboardStats.Trending.Course) -> Content) -> some View {
+        HStack(alignment: alignment, spacing: Space.s) {
+            ForEach(order, id: \.self) { rank in
+                cell(rank, trending.courses[rank - 1]).frame(minWidth: 0, maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(rank)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos\(course.delta.map { ", \(trendDeltaAccessibility($0))" } ?? "")")
+    }
+
+    var body: some View {
+        VStack(spacing: Space.s) {
+            row(alignment: .bottom) { rank, course in
+                VStack(spacing: 0) {
+                    if rank == 1 { HeroMascot(wave: wave).frame(height: 84) }
+                    UnevenRoundedRectangle(topLeadingRadius: Radius.control, topTrailingRadius: Radius.control)
+                        .fill(rank == 1 ? AnyShapeStyle(Theme.medals[0]) : AnyShapeStyle(.white.opacity(rank == 2 ? 0.30 : 0.18)))
+                        .frame(height: grown ? (rank == 1 ? 82 : rank == 2 ? 58 : 40) : 6)
+                        .overlay {
+                            Text("\(rank)").font(.figure).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .foregroundStyle(rank == 1 ? Theme.onMedal : .white)
+                                .opacity(grown ? 1 : 0)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(rank)º lugar: \(course.name), simulado por \(course.share.percent) dos alunos\(course.delta.map { ", \(trendDeltaAccessibility($0))" } ?? "")")
+                }
+            }
+            row { _, course in
+                Text(course.name).font(.footnote.bold()).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.accessibilityHidden(true)
+            row(alignment: .top) { rank, course in
+                VStack(spacing: 2) {
+                    Text(course.share.percent).font(.title3.weight(.heavy).monospacedDigit())
+                        .foregroundStyle(rank == 1 ? Theme.medals[0] : Color.white)
+                    if let delta = course.delta {
+                        Text(trendDeltaLabel(delta)).font(.caption.bold().monospacedDigit()).opacity(0.85)
+                    }
+                }.lineLimit(1).minimumScaleFactor(0.55)
+            }.accessibilityHidden(true)
+        }
     }
 }
 
@@ -343,10 +365,10 @@ private struct PassRate: View {
             .frame(width: 84, height: 84)
             .padding(6)  // half the stroke, which is drawn outside the frame
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Probabilidade de aprovação").font(.headline)
+                Text("Simulações que atingiram o corte").font(.headline)
                 Text(verdicts.map {
-                    "Com base em \($0.grouped) resultados com veredito nos últimos \(days) dias."
-                } ?? "Com base nos resultados com veredito dos últimos \(days) dias.")
+                    "Com base em \($0.grouped) comparações nos últimos \(days) dias."
+                } ?? "Com base nas comparações dos últimos \(days) dias.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
             }

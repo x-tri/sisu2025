@@ -75,10 +75,22 @@ Fonte oficial: https://support.google.com/googleplay/android-developer/answer/14
 
 ### Próximos passos obrigatórios
 
-1. Acompanhar a revisão das 13 mudanças em Publishing overview; quando aprovadas, confirmar que a release `1 (1.1)` da faixa Closed testing - Alpha foi liberada e que os testadores conseguiram aceitar o convite.
-2. Confirmar que pelo menos 12 dos 14 testadores válidos se inscreveram e permanecem opt-in por 14 dias.
+1. A release `1 (1.1)` da faixa Closed testing - Alpha já foi aprovada e está **disponível para testadores selecionados** desde 2026-12-15 às 14:32 (1 version code, Brasil). Confirmar periodicamente se novos convites precisam ser reenviados.
+2. Confirmar que pelo menos 12 dos 14 testadores válidos aceitaram o opt-in e permanecem inscritos por 14 dias corridos. Em 2026-12-16 o contador estava em **0 opt-in**.
 3. Ao fim do período, solicitar acesso à produção na Play Console.
 4. Backend/FCM: migração aplicada, `FCM_SERVICE_ACCOUNT` configurado no Coolify e push de teste entregue com sucesso a um emulador Android com Play Services (2026-12-16).
+
+## Convidando testadores
+
+- O link de participação só deve ser usado depois que a release está publicada na faixa de teste fechado. Na Play Console, copie-o em `Testers` → `How testers join your test` → `Copy link` (Android) ou use os links diretos:
+  - opt-in: `https://play.google.com/apps/testing/com.xtri.sisu`
+  - app: `https://play.google.com/store/apps/details?id=com.xtri.sisu`
+- Enviar o convite pelo Hostinger Mail conectado à conta `contato@xtri.online` (`https://mail.hostinger.com/`), com os testadores em **Cco** para não expor os endereços:
+  - assunto sugerido: `Convite para testar o Passei no SISU no Android`;
+  - texto: explicar que o app é gratuito, informar que a inscrição exige a mesma conta Google, mandar aceitar o link de opt-in, instalar o app pela Play Store, manter o app instalado por pelo menos 14 dias e avisar que o teste ajuda a validar o app antes do lançamento;
+  - assinatura `Equipe XTRI`.
+- Em 2026-12-16 o convite foi enviado aos 14 e-mails válidos da lista `Testadores XTRI SISU 2026` (Hostinger Mail mostrou "Mensagem enviada com sucesso"). A lista da Play foi obtida por `Edit email list Testadores XTRI SISU 2026`; enviar em Cco e não commitar endereços de terceiros.
+- Acompanhar o contador em Play Console → app → Dashboard → Production: "testers opted-in" e "closed test with at least 12 testers for at least 14 days". Apenas estar na lista não conta; é preciso opt-in e manter o app instalado.
 
 ## FCM / servidor
 
@@ -103,3 +115,13 @@ Pode ser enviada durante o teste fechado, com `versionCode` incrementado:
 ## Site e identificador
 
 `xtrisisu.com` já existe e serve para a política de privacidade e o site do produto. Ele não substitui a criação do app na Play Console. O identificador técnico do aplicativo é o `applicationId` `com.xtri.sisu`, já configurado no projeto e permanente depois da primeira publicação.
+
+
+## Conversão para conta de organização (2026-12-22)
+
+- Objetivo: usar CNPJ `42.535.768/0001-00` e DUNS `822071512` para converter a conta Play pessoal em organização e liberar a publicação em produção sem depender do teste fechado de 12 testadores/14 dias.
+- Razão social/DUNS confirmados no fluxo: **XTRI: SIMULADOS E MENTORIA ENEM LTDA**, endereço Av. Senador Salgado Filho, 3000, Andar 4, Lagoa Nova, Natal/RN, 59078-000. Tipo: empresa; porte: 1–10 funcionários.
+- Fluxo já avançado: `Change account type` → criar payments profile organizacional → verificar DUNS → dados da organização → contatos (email de organização e telefone verificados) → dados públicos do desenvolvedor.
+- Estado em 2026-12-22: conversão **aprovada**; a conta agora aparece como **Organization** no Play Console. A faixa Production foi ativada e a release `2 (1.1)` (versionCode 2, Brasil, notas em pt-BR) foi submetida em **Changes in review** (Production + países). A revisão do Google pode levar até 7 dias; acompanhar o Publishing overview e, após aprovação, fazer o rollout para todos os usuários.
+- Depois da aprovação do Google, conferir no Dashboard se o requisito de 12 testadores/14 dias sumiu. Se não sumir, decidir com o usuário entre criar conta de organização separada e transferir o app ou concluir o teste fechado (14 testadores já cadastrados; 0 opt-in em 2026-12-16).
+- Fontes: https://support.google.com/googleplay/android-developer/answer/16260648?hl=en e https://support.google.com/googleplay/android-developer/answer/14151465?hl=en

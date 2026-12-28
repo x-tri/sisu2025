@@ -32,15 +32,22 @@ test('a rota do curso devolve os dois semestres, cada um com os pesos da própri
     course_id: 7, year, semestre, peso_red: 1, peso_ling: 1, peso_mat, peso_ch: 1, peso_cn: 1,
     min_red: null, min_ling: null, min_mat: null, min_ch: null, min_cn: null, min_enem: null,
   })
-  const cut = (year: number, semestre: number, cut_score: number) => ({
-    course_id: 7, year, semestre, modality_code: 41, modality_name: 'Ampla concorrência',
+  const cut = (
+    year: number,
+    semestre: number,
+    cut_score: number,
+    modality_code = 41,
+    modality_name = 'Ampla concorrência',
+  ) => ({
+    course_id: 7, year, semestre, modality_code, modality_name,
     cut_score, applicants: null, vacancies: 10, captured_at: '2026-11-15T13:47:00Z',
   })
+  const l1Name = 'Candidatos com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.'
   const tables: Record<string, unknown[]> = {
     courses: [{ id: 7, code: 136, name: 'Direito' }],
     course_weights: [{ id: 1, ...weights(2026, 1, 1) }, { id: 2, ...weights(2023, 2, 2) }],
     cut_scores: [{ id: 1, ...cut(2026, 1, 700) }, { id: 2, ...cut(2023, 2, 650) }],
-    cut_scores_edicoes: [cut(2026, 1, 700), cut(2023, 1, 680)],
+    cut_scores_edicoes: [cut(2026, 1, 700), cut(2023, 1, 680), cut(2023, 1, 640, 249, l1Name)],
     course_weights_edicoes: [weights(2026, 1, 1), weights(2023, 1, 3)],
   }
   context.mock.method(supabase, 'request', async (endpoint: string) => {
@@ -76,4 +83,11 @@ test('a rota do curso devolve os dois semestres, cada um com os pesos da própri
     ['2026/1', '2023/2']
   )
   assert.equal(body.cut_scores[2].modalities[0].reference.semester, 1)
+  const historical = body.cut_scores[2].modalities.find(
+    (modality: { code: number }) => modality.code === 249,
+  )
+  assert.ok(historical)
+  assert.equal(historical.modality_name, l1Name)
+  assert.equal(historical.reference.modalityId, '249')
+  assert.equal(historical.reference.semester, 1)
 })

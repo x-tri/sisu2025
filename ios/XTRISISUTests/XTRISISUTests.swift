@@ -61,6 +61,13 @@ final class ScoresTests: XCTestCase {
         XCTAssertEqual(Verdict.of(average: nil, cutoff: 650, belowMinimum: []), .noAverage)
     }
 
+    func testScoreInputKeepsHundredthsWithoutTrailingZeros() {
+        XCTAssertEqual(801.46.scoreInput, "801,46")
+        XCTAssertEqual(800.0.scoreInput, "800")
+        XCTAssertEqual(801.5.scoreInput, "801,5")
+        XCTAssertEqual(Scores.input(801.46.scoreInput), 801.46)
+    }
+
     func testBelowMinimumAlsoUsesDisplayedPrecision() {
         let scores = Scores()
         scores.values = [650.004, 700, 600, 500, 900]

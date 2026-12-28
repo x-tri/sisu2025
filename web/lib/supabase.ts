@@ -4,7 +4,10 @@
  */
 
 import type { CourseSearchItem } from '@/types/course'
-import { searchCourseCatalog as searchCatalog } from '@/lib/course-catalog-search'
+import {
+  compareCourseAvailability,
+  searchCourseCatalog as searchCatalog,
+} from '@/lib/course-catalog-search'
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://sisymqzxvuktdcbsbpbp.supabase.co'
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || ''
@@ -39,12 +42,81 @@ type CoverageTable = 'course_weights' | 'cut_scores'
 
 const COURSE_CATALOG_CACHE_MS = 5 * 60 * 1000
 const COURSE_CATALOG_PAGE_SIZE = 1000
+const COURSE_SEARCH_SELECT = [
+  'id',
+  'code',
+  'name',
+  'university',
+  'campus',
+  'city',
+  'state',
+  'degree',
+  'schedule',
+  'oferta_ultima_edicao',
+].join(',')
+const TEXT_COLLATOR = new Intl.Collator('pt-BR', { sensitivity: 'base' })
+
+function compareText(left: string, right: string): number {
+  return TEXT_COLLATOR.compare(left, right)
+}
 
 function normalizeSearchTerm(value: string): string {
   return value
     .replace(/[(),%*"']/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+function matchesCourseFilters(
+  course: CourseSearchItem,
+  filters: CourseSearchFilters,
+): boolean {
+  const courseTerm = filters.course
+    ? normalizeSearchTerm(filters.course).toLocaleLowerCase('pt-BR')
+    : ''
+  const institutionTerm = filters.institution
+    ? normalizeSearchTerm(filters.institution).toLocaleLowerCase('pt-BR')
+    : ''
+  const cityTerm = filters.city
+    ? normalizeSearchTerm(filters.city).toLocaleLowerCase('pt-BR')
+    : ''
+  const state = filters.state
+    ? normalizeSearchTerm(filters.state).toUpperCase()
+    : ''
+
+  if (courseTerm && !(course.name || '').toLocaleLowerCase('pt-BR').includes(courseTerm)) {
+    return false
+  }
+  if (
+    institutionTerm
+    && !(course.university || '').toLocaleLowerCase('pt-BR').includes(institutionTerm)
+  ) {
+    return false
+  }
+  if (cityTerm && !(course.city || '').toLocaleLowerCase('pt-BR').includes(cityTerm)) {
+    return false
+  }
+  if (state && (course.state || '').toUpperCase() !== state) {
+    return false
+  }
+  return true
+}
+
+function compareInitialCatalog(a: CourseSearchItem, b: CourseSearchItem): number {
+  const availability = compareCourseAvailability(a, b)
+  if (availability !== 0) return availability
+
+  const aMedicine = a.name === 'Medicina'
+  const bMedicine = b.name === 'Medicina'
+  if (aMedicine !== bMedicine) return aMedicine ? -1 : 1
+
+  return (
+    (aMedicine
+      ? compareText(a.university ?? '', b.university ?? '')
+      : compareText(a.name, b.name))
+    || a.code - b.code
+    || a.id - b.id
+  )
 }
 
 function getCutScoreIdentity(score: CutScore): string {
@@ -115,21 +187,46 @@ class SupabaseServer {
     if (this.courseCatalogRequest) return this.courseCatalogRequest
 
     this.courseCatalogRequest = (async () => {
-      const courses: CourseSearchItem[] = []
-
-      for (let offset = 0; ; offset += COURSE_CATALOG_PAGE_SIZE) {
+      const getBatch = (offset: number) => {
         const params = new URLSearchParams({
-          select: 'id,code,name,university,campus,city,state,degree,schedule',
+          select: COURSE_SEARCH_SELECT,
           order: 'id.asc',
           limit: String(COURSE_CATALOG_PAGE_SIZE),
           offset: String(offset),
         })
-        const result = await this.request<CourseSearchItem[]>(`courses?${params}`)
-        if (result.error) return { data: null, error: result.error }
+        return this.request<CourseSearchItem[]>(`courses?${params}`)
+      }
 
-        const page = result.data || []
-        courses.push(...page)
-        if (page.length < COURSE_CATALOG_PAGE_SIZE) break
+      const courses: CourseSearchItem[] = []
+      const concurrency = 4
+      let offset = 0
+      let complete = false
+
+      while (!complete && offset < 100_000) {
+        const pages = await Promise.all(
+          Array.from(
+            { length: concurrency },
+            (_, index) => getBatch(offset + index * COURSE_CATALOG_PAGE_SIZE),
+          ),
+        )
+
+        let terminated = false
+        for (const page of pages) {
+          if (terminated) continue
+          if (page.error || !page.data) {
+            return { data: null, error: page.error || 'Incomplete catalog' }
+          }
+          courses.push(...page.data)
+          if (page.data.length < COURSE_CATALOG_PAGE_SIZE) {
+            terminated = true
+            complete = true
+          }
+        }
+        offset += concurrency * COURSE_CATALOG_PAGE_SIZE
+      }
+
+      if (!complete) {
+        return { data: null, error: 'Course catalog exceeded the safe pagination limit' }
       }
 
       this.courseCatalogCache = {
@@ -167,53 +264,8 @@ class SupabaseServer {
     return this.searchCoursesRankedPaginated({ query }, limit, 0)
   }
 
-  private buildCourseSearchParams(
-    filters: CourseSearchFilters,
-    limit: number,
-    offset: number
-  ): URLSearchParams {
-    const params = new URLSearchParams({
-      select: 'id,code,name,university,campus,city,state,degree,schedule',
-      order: 'name.asc,code.asc',
-      limit: String(limit),
-      offset: String(offset),
-    })
-
-    const query = filters.query ? normalizeSearchTerm(filters.query) : ''
-    if (query) {
-      params.set(
-        'or',
-        `(name.ilike.*${query}*,university.ilike.*${query}*,city.ilike.*${query}*)`
-      )
-    }
-
-    const course = filters.course ? normalizeSearchTerm(filters.course) : ''
-    if (course) {
-      params.set('name', `ilike.*${course}*`)
-    }
-
-    const institution = filters.institution
-      ? normalizeSearchTerm(filters.institution)
-      : ''
-    if (institution) {
-      params.set('university', `ilike.*${institution}*`)
-    }
-
-    const city = filters.city ? normalizeSearchTerm(filters.city) : ''
-    if (city) {
-      params.set('city', `ilike.*${city}*`)
-    }
-
-    const state = filters.state ? normalizeSearchTerm(filters.state).toUpperCase() : ''
-    if (state) {
-      params.set('state', `eq.${state}`)
-    }
-
-    return params
-  }
-
   /**
-   * Search courses with exact pagination metadata.
+   * Search courses with exact pagination metadata from the shared catalog.
    *
    * General query matches course, institution or city. Explicit filters are
    * combined with AND and do not imply a modality or any other fallback.
@@ -223,11 +275,22 @@ class SupabaseServer {
     limit = 20,
     offset = 0
   ) {
-    const params = this.buildCourseSearchParams(filters, limit, offset)
+    const catalog = await this.getCourseCatalog()
+    if (catalog.error || !catalog.data) return catalog
 
-    return this.request<CourseSearchItem[]>(`courses?${params}`, {
-      headers: { 'Prefer': 'count=exact' },
-    })
+    const matches = catalog.data.filter(course => matchesCourseFilters(course, filters))
+    matches.sort((a, b) => (
+      compareCourseAvailability(a, b)
+      || compareText(a.name, b.name)
+      || a.code - b.code
+      || a.id - b.id
+    ))
+
+    return {
+      data: matches.slice(offset, offset + limit),
+      count: matches.length,
+      error: null,
+    }
   }
 
   /**
@@ -247,78 +310,54 @@ class SupabaseServer {
       return this.searchCoursesPaginated(filters, limit, offset)
     }
 
-    const prefixParams = this.buildCourseSearchParams(filters, limit, offset)
-    prefixParams.delete('or')
-    prefixParams.append('name', `ilike.${query}*`)
+    const catalog = await this.getCourseCatalog()
+    if (catalog.error || !catalog.data) return catalog
 
-    const prefixResult = await this.request<CourseSearchItem[]>(`courses?${prefixParams}`, {
-      headers: { 'Prefer': 'count=exact' },
+    const normalizedQuery = query.toLocaleLowerCase('pt-BR')
+    const matches = catalog.data.filter(course => (
+      matchesCourseFilters(course, filters)
+      && [course.name, course.university ?? '', course.city ?? ''].some(value => (
+        value.toLocaleLowerCase('pt-BR').includes(normalizedQuery)
+      ))
+    ))
+
+    matches.sort((a, b) => {
+      const availability = compareCourseAvailability(a, b)
+      if (availability !== 0) return availability
+
+      const aPrefix = a.name.toLocaleLowerCase('pt-BR').startsWith(normalizedQuery)
+      const bPrefix = b.name.toLocaleLowerCase('pt-BR').startsWith(normalizedQuery)
+      if (aPrefix !== bPrefix) return aPrefix ? -1 : 1
+
+      return compareText(a.name, b.name) || a.code - b.code || a.id - b.id
     })
-    if (prefixResult.error) return prefixResult
-
-    const prefixCourses = prefixResult.data || []
-    const prefixCount = prefixResult.count ?? prefixCourses.length
-    const remainingLimit = Math.max(0, limit - prefixCourses.length)
-    const remainderOffset = Math.max(0, offset - prefixCount)
-    const remainderParams = this.buildCourseSearchParams(
-      filters,
-      remainingLimit,
-      remainderOffset
-    )
-    remainderParams.append('name', `not.ilike.${query}*`)
-
-    const remainderResult = await this.request<CourseSearchItem[]>(`courses?${remainderParams}`, {
-      headers: { 'Prefer': 'count=exact' },
-    })
-    if (remainderResult.error) return remainderResult
-
-    const remainderCourses = remainderResult.data || []
-    const remainderCount = remainderResult.count ?? remainderCourses.length
 
     return {
-      data: [...prefixCourses, ...remainderCourses],
+      data: matches.slice(offset, offset + limit),
       error: null,
-      count: prefixCount + remainderCount,
+      count: matches.length,
     }
   }
 
   /**
    * Get all courses with Medicine first for the home's primary audience.
-   * Two disjoint groups keep counts and pagination exact.
+   * Active offers precede discontinued ones within each group.
    */
   async getCourses(limit = 50, offset = 0) {
-    const select = 'id,code,name,university,campus,city,state,degree,schedule'
-    const medicineParams = new URLSearchParams({
-      select,
-      name: 'eq.Medicina',
-      order: 'university.asc,code.asc',
-      limit: String(limit),
-      offset: String(offset),
-    })
-    const medicineResult = await this.request<Course[]>(`courses?${medicineParams}`, {
-      headers: { 'Prefer': 'count=exact' },
-    })
-    if (medicineResult.error) return medicineResult
+    const catalog = await this.getCourseCatalog()
+    if (catalog.error || !catalog.data) {
+      return {
+        data: null,
+        error: catalog.error || 'Catalog unavailable',
+        count: catalog.count,
+      }
+    }
 
-    const medicineCourses = medicineResult.data || []
-    const medicineCount = medicineResult.count ?? medicineCourses.length
-    const remainingParams = new URLSearchParams({
-      select,
-      name: 'not.eq.Medicina',
-      order: 'name.asc,code.asc',
-      limit: String(Math.max(0, limit - medicineCourses.length)),
-      offset: String(Math.max(0, offset - medicineCount)),
-    })
-    const remainingResult = await this.request<Course[]>(`courses?${remainingParams}`, {
-      headers: { 'Prefer': 'count=exact' },
-    })
-    if (remainingResult.error) return remainingResult
-
-    const remainingCourses = remainingResult.data || []
+    const sorted = [...catalog.data].sort(compareInitialCatalog)
     return {
-      data: [...medicineCourses, ...remainingCourses],
+      data: sorted.slice(offset, offset + limit),
       error: null,
-      count: medicineCount + (remainingResult.count ?? remainingCourses.length),
+      count: sorted.length,
     }
   }
 
@@ -651,6 +690,7 @@ export interface Course {
   state: string | null
   degree: string | null
   schedule: string | null
+  oferta_ultima_edicao?: boolean | null
   latitude: string | null
   longitude: string | null
   created_at: string

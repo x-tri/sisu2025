@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { compareCourseAvailability } from '@/lib/course-catalog-search'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,6 +66,12 @@ export async function GET(request: NextRequest) {
                     && course.city === city
                     && course.university === university
                 ))
+                .sort((a, b) => (
+                    compareCourseAvailability(a, b)
+                    || a.name.localeCompare(b.name, 'pt-BR')
+                    || a.code - b.code
+                    || a.id - b.id
+                ))
                 .map(({ id, code, name, degree, campus, schedule }) => ({
                     id,
                     code,
@@ -73,7 +80,6 @@ export async function GET(request: NextRequest) {
                     campus,
                     schedule,
                 }))
-                .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'))
 
             return listResponse(matchingCourses)
         }

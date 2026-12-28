@@ -8,6 +8,7 @@ import DataTrustPanel from '../DataTrustPanel';
 import { useScores } from '../../context/ScoreContext';
 import { useModality } from '../../context/ModalityContext';
 import { calculateWeightedScore, type CourseWeights } from '../../lib/score-core';
+import { resolveModalityRows, selectModalityEditionRows } from '../../lib/course-statistics';
 import type { CourseReference, ReferenceType, VerificationStatus } from '../../types/course';
 
 interface CourseDetailViewProps {
@@ -59,6 +60,7 @@ interface DetailCutScore {
     partialScores: DetailPartialScore[];
     verification: VerificationStatus;
     reference: CourseReference | null;
+    capturedAt: string | null;
 }
 
 type DetailTab = 'years' | 'statistics' | 'trust';
@@ -176,8 +178,15 @@ function normalizeCutScores(records: Array<Record<string, unknown>>): DetailCutS
             partialScores: normalizePartialScores(record.partial_scores),
             verification: verificationStatus(record.verification),
             reference,
+            capturedAt: reference?.capturedAt ?? null,
         }];
     });
+}
+
+function timestamp(value: string | null): number {
+    if (!value) return Number.NEGATIVE_INFINITY;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
 function formatScore(value: number | null): string {
@@ -219,10 +228,35 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
     const tabId = useId().replace(/:/g, '');
 
     const weightsHistory = useMemo(() => normalizeWeights(course.weights), [course.weights]);
+    const normalizedScores = useMemo(() => (
+        normalizeCutScores(course.cut_scores).sort((left, right) => (
+            right.year - left.year
+            || right.semester - left.semester
+            || timestamp(right.capturedAt) - timestamp(left.capturedAt)
+        ))
+    ), [course.cut_scores]);
+
+    const latestCutScore = normalizedScores.find(
+        score => score.modalityCode === selectedModality
+    );
+
     const modalityScores = useMemo(() => {
-        const rows = normalizeCutScores(course.cut_scores)
-            .filter(score => selectedModality && score.modalityCode === selectedModality)
-            .sort((left, right) => right.year - left.year || right.semester - left.semester);
+        const compatible = resolveModalityRows(
+            normalizedScores,
+            selectedModality,
+            score => ({ code: score.modalityCode, name: score.modalityName }),
+        );
+        const rows = selectModalityEditionRows(
+            compatible,
+            selectedModality,
+            score => ({
+                code: score.modalityCode,
+                name: score.modalityName,
+                year: score.year,
+                semester: score.semester,
+                capturedAt: score.capturedAt,
+            }),
+        );
 
         // Only the years with two selections need the semester to tell them apart.
         return rows.map(score => ({
@@ -231,9 +265,14 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
                 ? `${score.year}/${score.semester}`
                 : String(score.year),
         }));
-    }, [course.cut_scores, selectedModality]);
-
-    const latestCutScore = modalityScores[0];
+    }, [normalizedScores, selectedModality]);
+    const latestEdition = latestCutScore
+        ? modalityScores.find(score => (
+            score.year === latestCutScore.year
+            && score.semester === latestCutScore.semester
+            && score.modalityCode === latestCutScore.modalityCode
+        ))?.edition ?? String(latestCutScore.year)
+        : '';
     const latestWeights = latestCutScore
         && latestCutScore.reference?.weightsEdition === latestCutScore.year
         ? weightsHistory.find(weights => (
@@ -329,7 +368,7 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
                             </strong>
                             <small>
                                 {latestWeights
-                                    ? `Pesos da edição ${latestCutScore.edition}`
+                                    ? `Pesos da edição ${latestEdition}`
                                     : 'Pesos da mesma edição indisponíveis'}
                             </small>
                         </div>
@@ -339,7 +378,7 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
                                 {formatScore(referenceValue)}
                             </strong>
                             <small>
-                                {referenceTypeLabel(reference?.referenceType)} · edição {latestCutScore.edition}
+                                {referenceTypeLabel(reference?.referenceType)} · edição {latestEdition}
                             </small>
                         </div>
                         <div className={styles.scoreMetric}>
@@ -417,7 +456,7 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
                                 <span className={styles.eyebrow}>Histórico compatível</span>
                                 <h3>Informações por edição</h3>
                             </div>
-                            <p>Somente a modalidade oficial selecionada é exibida.</p>
+                            <p>O histórico reúne a mesma modalidade nas diferentes edições do SISU. Os códigos oficiais podem mudar de um ano para outro.</p>
                         </div>
 
                         <div className={styles.yearGrid}>
@@ -431,6 +470,11 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
                                                 {VERIFICATION_LABELS[score.verification]}
                                             </span>
                                         </div>
+                                        <p className={styles.modalityName}>
+                                            <strong>Código {score.modalityCode}</strong>
+                                            {' · '}
+                                            {score.modalityName}
+                                        </p>
                                         <dl className={styles.yearFacts}>
                                             <div>
                                                 <dt>Referência</dt>
@@ -497,7 +541,7 @@ export default function CourseDetailView({ course }: CourseDetailViewProps) {
                         </dl>
 
                         <div className={styles.partialSection}>
-                            <h4>Parciais da edição {latestCutScore.edition}</h4>
+                            <h4>Parciais da edição {latestEdition}</h4>
                             {latestCutScore.partialScores.length > 0 ? (
                                 <div className={styles.partialGrid}>
                                     {latestCutScore.partialScores.map((partial, index) => {

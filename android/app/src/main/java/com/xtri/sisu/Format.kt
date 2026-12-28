@@ -12,8 +12,10 @@ object Format {
         maximumFractionDigits = max
     }
 
-    /** 812.4 → "812,40". */
-    fun score(value: Double): String = number(2, 2).format(value)
+    /** Truncate only for display. Do not round a hundredth into the next tenth. */
+    fun score(value: Double): String = value.toBigDecimal().setScale(1, java.math.RoundingMode.DOWN)
+        .toPlainString().replace('.', ',')
+    fun gap(value: Double) = if (value > 0 && value < .1) "menos de 0,1" else score(value)
 
     /** 288958 → "288.958". */
     fun grouped(value: Int): String = number(0, 0).format(value)

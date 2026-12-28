@@ -16,11 +16,7 @@ import {
 } from 'recharts';
 import styles from './CourseStatisticsPanel.module.css';
 import { CHART_COLORS, SERIES_COLORS } from '../../lib/chartPalette';
-
-interface AvailableModality {
-    id: string;
-    name: string;
-}
+import { formatModalityOptionLabel, type ModalityOption } from '../../utils/modality';
 
 interface PartialSeries {
     edition: number;
@@ -68,7 +64,7 @@ interface StatisticsResponse {
 interface CourseStatisticsPanelProps {
     courseCode: number;
     selectedModality: string;
-    availableModalities: AvailableModality[];
+    availableModalities: ModalityOption[];
     onModalityChange: (modalityId: string) => void;
 }
 
@@ -245,7 +241,9 @@ export default function CourseStatisticsPanel({
                     >
                         <option value="">Modalidade</option>
                         {availableModalities.map(modality => (
-                            <option key={modality.id} value={modality.id}>{modality.name}</option>
+                            <option key={modality.id} value={modality.id}>
+                                {formatModalityOptionLabel(modality)}
+                            </option>
                         ))}
                     </select>
                 </div>

@@ -18,6 +18,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Collator
+import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 
 // The app reads the same Next.js API as xtrisisu.com, so all Supabase access and
@@ -40,6 +43,8 @@ object Api {
         coerceInputValues = true
         explicitNulls = false
     }
+
+    suspend fun inbox() = json.decodeFromString<Feed>(fetch("push/inbox"))
 
     private suspend fun fetch(path: String, query: List<Pair<String, String>> = emptyList()): String =
         withContext(Dispatchers.IO) {
@@ -265,16 +270,259 @@ data class YearScores(val year: Int, val semester: Int? = null, val modalities: 
 }
 
 @Serializable
+data class CutReference(
+    val edition: Int? = null, val semester: Int? = null, val cutoff: Double? = null,
+    val referenceType: String? = null, val partialScores: List<PartialScore>? = null,
+)
+
+@Serializable
 data class Modality(
     val modalityCode: Int? = null,
     val modalityName: String,
     val cutScore: Double? = null,
     val vacancies: Int? = null,
     val partialScores: List<PartialScore>? = null,
+    val reference: CutReference? = null,
 ) {
+    val partials get() = partialScores.orEmpty().filter { it.score > 0 }
+        .ifEmpty { reference?.partialScores.orEmpty().filter { it.score > 0 } }.sortedBy { it.day.toIntOrNull() ?: 0 }
+    val effectiveCut get() = partials.lastOrNull()?.score?.takeIf { reference?.referenceType == "partial" } ?: cut ?: reference?.cutoff?.takeIf { it > 0 } ?: partials.lastOrNull()?.score
+    val kind get() = when (reference?.referenceType) {
+        "partial" -> "Corte parcial"
+        "final" -> "Nota definitiva"
+        "historical" -> "Corte histórico"
+        else -> if (cut == null && effectiveCut != null) "Corte parcial" else "Corte"
+    }
+    val family get() = modalityFamily(modalityCode, modalityName)
+    val shortName get() = modalityShortName(modalityCode, modalityName)
+    val canonicalRank get() = modalityRank(family)
+    val showsOfficialName get() =
+        normalizeModalityText(shortName) != normalizeModalityText(modalityName)
     /** The stored cut score, or null when it is zero: the database uses 0 for "no data". */
     val cut get() = cutScore?.takeIf { it > 0 }
 }
+
+enum class ModalityFamily {
+    AMPLA,
+    L1, L2, L5, L6, L9, L10, L13, L14,
+    QUILOMBOLA_INCOME, QUILOMBOLA,
+    PP_INCOME, PP,
+    INDIGENOUS_INCOME, INDIGENOUS,
+    BROAD_PCD, INSTITUTIONAL_PCD,
+    UNKNOWN,
+}
+
+private val PT_BR = Locale.forLanguageTag("pt-BR")
+private val MODALITY_MARKS = Regex("\\p{Mn}+")
+private val MODALITY_SPACES = Regex("\\s+")
+private val MODALITY_PCD = Regex("\\bpcd\\b")
+private val MODALITY_ONE_SALARY = Regex("\\b1(?:[,.]5)?\\s*salario")
+
+internal fun normalizeModalityText(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(MODALITY_MARKS, "")
+        .lowercase(PT_BR)
+        .trim()
+        .replace(MODALITY_SPACES, " ")
+
+private data class ModalityDimensions(
+    val name: String,
+    val pcd: Boolean,
+    val quilombola: Boolean,
+    val pp: Boolean,
+    val indigenous: Boolean,
+    val ppi: Boolean,
+    val lowIncome: Boolean,
+    val publicSchool: Boolean,
+    val ampla: Boolean,
+    val institutionalPcd: Boolean,
+    val specificQuota: Boolean,
+)
+
+private fun modalityDimensions(value: String): ModalityDimensions {
+    val name = normalizeModalityText(value)
+    val pcd = MODALITY_PCD.containsMatchIn(name) || name.contains("deficiencia")
+    val pp = name.contains("pretos") && name.contains("pardos")
+    val indigenous = name.contains("indigen")
+    val independent = name.contains("independentemente") || name.contains("independente de renda")
+    val lowIncome = !independent && (
+        name.contains("baixa renda")
+            || name.contains("renda familiar bruta per capita igual ou inferior")
+            || MODALITY_ONE_SALARY.containsMatchIn(name)
+        )
+    val publicSchool = name.contains("ensino medio em escolas publicas")
+        || name.contains("ensino medio em escola publica")
+        || name.contains("tenham cursado integralmente o ensino medio na rede publica")
+    val ampla = name.contains("ampla concorrencia")
+    val institutionalPcd = pcd && !publicSchool && (
+        name.contains("rede de ensino privada ou publica")
+            || name.contains("rede privada ou publica")
+        )
+    val specificQuota = name.contains("trans")
+        || name.contains("travesti")
+        || name.contains("cigano")
+        || name.contains("refugiado")
+        || name.contains("rural")
+        || name.contains("educacao do campo")
+    return ModalityDimensions(
+        name = name,
+        pcd = pcd,
+        quilombola = name.contains("quilomb"),
+        pp = pp,
+        indigenous = indigenous,
+        ppi = pp && indigenous,
+        lowIncome = lowIncome,
+        publicSchool = publicSchool,
+        ampla = ampla,
+        institutionalPcd = institutionalPcd,
+        specificQuota = specificQuota,
+    )
+}
+
+internal fun inferStrictModalityFamily(name: String): ModalityFamily {
+    val d = modalityDimensions(name)
+    if (d.name.isEmpty()) return ModalityFamily.UNKNOWN
+    if (d.pcd && d.ampla && !d.publicSchool) return ModalityFamily.BROAD_PCD
+    if (d.ampla && !d.pcd && !d.quilombola && !d.pp && !d.indigenous) return ModalityFamily.AMPLA
+    if (d.institutionalPcd) return ModalityFamily.INSTITUTIONAL_PCD
+    if (d.specificQuota) return ModalityFamily.UNKNOWN
+    if (!d.publicSchool) return ModalityFamily.UNKNOWN
+    if (d.quilombola) {
+        return if (d.lowIncome) ModalityFamily.QUILOMBOLA_INCOME else ModalityFamily.QUILOMBOLA
+    }
+    if (d.ppi && d.pcd) return if (d.lowIncome) ModalityFamily.L10 else ModalityFamily.L14
+    if (d.ppi) return if (d.lowIncome) ModalityFamily.L2 else ModalityFamily.L6
+    if (d.pp) return if (d.lowIncome) ModalityFamily.PP_INCOME else ModalityFamily.PP
+    if (d.indigenous) {
+        return if (d.lowIncome) ModalityFamily.INDIGENOUS_INCOME else ModalityFamily.INDIGENOUS
+    }
+    if (d.pcd) return if (d.lowIncome) ModalityFamily.L9 else ModalityFamily.L13
+    return if (d.lowIncome) ModalityFamily.L1 else ModalityFamily.L5
+}
+
+internal fun modalityFamily(code: Int?, name: String): ModalityFamily = when (code) {
+    41 -> ModalityFamily.AMPLA
+    686, 612, 249 -> ModalityFamily.L1
+    682, 608, 221 -> ModalityFamily.L2
+    687, 613, 289 -> ModalityFamily.L5
+    683, 609, 220 -> ModalityFamily.L6
+    685, 611, 242 -> ModalityFamily.L9
+    234 -> ModalityFamily.L10
+    684, 610, 243 -> ModalityFamily.L13
+    233 -> ModalityFamily.L14
+    689, 615 -> ModalityFamily.QUILOMBOLA_INCOME
+    699, 622 -> ModalityFamily.QUILOMBOLA
+    690, 616, 219 -> ModalityFamily.PP_INCOME
+    692, 618, 218 -> ModalityFamily.PP
+    691, 617, 213 -> ModalityFamily.INDIGENOUS_INCOME
+    693, 619, 212 -> ModalityFamily.INDIGENOUS
+    816 -> ModalityFamily.BROAD_PCD
+    else -> inferStrictModalityFamily(name)
+}
+
+private fun modalityRank(family: ModalityFamily): Int = when (family) {
+    ModalityFamily.AMPLA -> 0
+    ModalityFamily.L1 -> 1
+    ModalityFamily.L2 -> 2
+    ModalityFamily.L5 -> 3
+    ModalityFamily.L6 -> 4
+    ModalityFamily.L9 -> 5
+    ModalityFamily.L10 -> 6
+    ModalityFamily.L13 -> 7
+    ModalityFamily.L14 -> 8
+    ModalityFamily.QUILOMBOLA_INCOME -> 9
+    ModalityFamily.QUILOMBOLA -> 10
+    ModalityFamily.PP_INCOME, ModalityFamily.PP,
+    ModalityFamily.INDIGENOUS_INCOME, ModalityFamily.INDIGENOUS,
+    ModalityFamily.BROAD_PCD, ModalityFamily.INSTITUTIONAL_PCD,
+    ModalityFamily.UNKNOWN -> 11
+}
+
+private fun modalityShortNameFor(family: ModalityFamily): String? = when (family) {
+    ModalityFamily.AMPLA -> "Ampla concorrência"
+    ModalityFamily.L1 -> "L1 · EP + renda"
+    ModalityFamily.L2 -> "L2 · EP + renda + PPI"
+    ModalityFamily.L5 -> "L5 · EP"
+    ModalityFamily.L6 -> "L6 · EP + PPI"
+    ModalityFamily.L9 -> "L9 · EP + renda + PcD"
+    ModalityFamily.L10 -> "L10 · EP + renda + PPI + PcD"
+    ModalityFamily.L13 -> "L13 · EP + PcD"
+    ModalityFamily.L14 -> "L14 · EP + PPI + PcD"
+    ModalityFamily.QUILOMBOLA_INCOME -> "Quilombola · EP + renda"
+    ModalityFamily.QUILOMBOLA -> "Quilombola · EP"
+    ModalityFamily.PP_INCOME -> "PP · EP + renda"
+    ModalityFamily.PP -> "PP · EP"
+    ModalityFamily.INDIGENOUS_INCOME -> "Indígena · EP + renda"
+    ModalityFamily.INDIGENOUS -> "Indígena · EP"
+    ModalityFamily.INSTITUTIONAL_PCD -> "PcD"
+    ModalityFamily.BROAD_PCD -> "PcD · ampla"
+    ModalityFamily.UNKNOWN -> null
+}
+
+internal fun modalityShortName(code: Int?, name: String): String {
+    modalityShortNameFor(modalityFamily(code, name))?.let { return it }
+
+    val official = name.trim()
+    if (official.isEmpty()) return if (code != null) "Modalidade $code" else "Modalidade não informada"
+
+    Regex("\\(L\\d+\\)").find(official)?.let { match ->
+        return match.value.drop(1).dropLast(1)
+    }
+
+    val normalized = normalizeModalityText(official)
+    if (normalized.contains("quilomb")) return "Quilombola"
+    if (normalized.contains("indigen")) return "Indígena"
+    if (normalized.contains("trans")) return "Trans"
+    if (normalized.contains("cigano")) return "Cigano"
+    if (normalized.contains("rural") || normalized.contains("educacao do campo")) return "Rural"
+    if (normalized.contains("defici")) return "PcD"
+    return official
+}
+
+private val modalityCollator: Collator = Collator.getInstance(PT_BR).apply {
+    strength = Collator.PRIMARY
+}
+
+private fun compareModalityText(a: String, b: String): Int =
+    modalityCollator.compare(normalizeModalityText(a), normalizeModalityText(b))
+
+val modalityComparator: Comparator<Modality> = Comparator { a, b ->
+    val rank = a.canonicalRank.compareTo(b.canonicalRank)
+    if (rank != 0) return@Comparator rank
+    val short = compareModalityText(a.shortName, b.shortName)
+    if (short != 0) return@Comparator short
+    val official = compareModalityText(a.modalityName, b.modalityName)
+    if (official != 0) return@Comparator official
+    (a.modalityCode ?: Int.MAX_VALUE).compareTo(b.modalityCode ?: Int.MAX_VALUE)
+}
+
+val YearScores.orderedModalities: List<Modality>
+    get() = modalities.sortedWith(modalityComparator)
+
+val YearScores.pickableModalities: List<Modality>
+    get() = orderedModalities.filter { it.modalityCode != null }
+
+fun YearScores.resolve(
+    preferredCode: Int?,
+    preferredFamily: ModalityFamily?,
+): Modality? {
+    val options = pickableModalities
+    if (preferredCode != null) {
+        options.firstOrNull { it.modalityCode == preferredCode }?.let { return it }
+    }
+    if (preferredFamily != null && preferredFamily != ModalityFamily.UNKNOWN) {
+        return options.firstOrNull { it.family == preferredFamily }
+    }
+    return null
+}
+
+val YearScores.initialModality: Modality?
+    get() {
+        val options = pickableModalities
+        return options.firstOrNull { it.modalityCode == 41 }
+            ?: options.firstOrNull { it.effectiveCut != null }
+            ?: options.firstOrNull()
+    }
 
 @Serializable
 data class PartialScore(

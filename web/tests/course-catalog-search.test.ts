@@ -93,3 +93,102 @@ test('pagina o catálogo completo sem lacunas ou duplicatas', () => {
   assert.equal(third.courses.length, 5)
   assert.equal(new Set(ids).size, 65)
 })
+
+const UFJF = 'Universidade Federal de Juiz de Fora'
+
+function available(
+  id: number,
+  name: string,
+  oferta_ultima_edicao: boolean | null | undefined,
+  overrides: Partial<CourseSearchItem> = {},
+): CourseSearchItem {
+  return {
+    ...makeCourse(id, name, UFJF, 'Juiz de Fora', 'MG'),
+    oferta_ultima_edicao,
+    ...overrides,
+  }
+}
+
+test('enfermagem UFJF coloca a oferta ativa antes da descontinuada', () => {
+  const catalog = [
+    available(1, 'ABI - Enfermagem', false, { code: 8105 }),
+    available(2, 'Enfermagem', true, { code: 2126 }),
+  ]
+
+  const result = searchCourseCatalog(catalog, 'enfermagem ufjf', 30, 0)
+
+  assert.deepEqual(result.courses.map(course => course.code), [2126, 8105])
+  assert.equal(result.total, 2)
+})
+
+test('status nulo pertence ao grupo ativo junto com true', () => {
+  const catalog = [
+    available(1, 'Zootecnia', null),
+    available(2, 'Agronomia', true),
+    available(3, 'Medicina Veterinária', false),
+  ]
+  const result = searchCourseCatalog(catalog, 'juiz de fora', 30, 0)
+
+  assert.deepEqual(
+    result.courses.map(course => course.id),
+    [2, 1, 3],
+  )
+
+  const reversed = searchCourseCatalog([
+    available(1, 'Agronomia', null),
+    available(2, 'Zootecnia', true),
+  ], 'juiz de fora', 30, 0)
+  assert.deepEqual(reversed.courses.map(course => course.id), [1, 2])
+})
+
+test('correspondência exata descontinuada fica abaixo de correspondência parcial ativa', () => {
+  const catalog = [
+    available(1, 'Enfermagem', false),
+    available(2, 'Técnico em Enfermagem', true),
+  ]
+  const result = searchCourseCatalog(catalog, 'enfermagem', 30, 0)
+
+  assert.deepEqual(result.courses.map(course => course.id), [2, 1])
+})
+
+test('filtro de estado é respeitado na priorização de disponibilidade', () => {
+  const catalog = [
+    available(1, 'Enfermagem', false),
+    available(2, 'Enfermagem', null, { state: 'SP', city: 'São Paulo' }),
+  ]
+  const result = searchCourseCatalog(catalog, 'enfermagem', 30, 0, 'MG')
+
+  assert.equal(result.total, 1)
+  assert.equal(result.courses[0]?.id, 1)
+})
+
+test('paginação atravessa a fronteira ativo e descontinuado sem lacunas', () => {
+  const catalog = [
+    available(1, 'Enfermagem A', false),
+    available(2, 'Enfermagem B', null),
+    available(3, 'Enfermagem C', true),
+    available(4, 'Enfermagem D', false),
+  ]
+  const first = searchCourseCatalog(catalog, 'enfermagem', 2, 0)
+  const second = searchCourseCatalog(catalog, 'enfermagem', 2, 2)
+  const ids = [...first.courses, ...second.courses].map(course => course.id)
+
+  assert.deepEqual(first.courses.map(course => course.id), [2, 3])
+  assert.deepEqual(second.courses.map(course => course.id), [1, 4])
+  assert.equal(new Set(ids).size, 4)
+  assert.equal(first.total, 4)
+  assert.equal(second.total, 4)
+})
+
+test('ABI Educação Física permanece ativo quando o catálogo não o descontinua', () => {
+  const catalog = [
+    available(1, 'ABI - Educação Física', true, { code: 8103 }),
+    available(2, 'Educação Física', true, { code: 6477 }),
+  ]
+  const result = searchCourseCatalog(catalog, 'educacao fisica ufjf', 30, 0)
+
+  assert.deepEqual(
+    result.courses.map(course => course.code).sort((a, b) => a - b),
+    [6477, 8103],
+  )
+})

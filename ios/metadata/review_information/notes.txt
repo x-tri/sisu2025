@@ -1,39 +1,10 @@
-1. WHAT THE REVIEWER WILL SEE
-The whole app is four steps:
-- App launch and the home screen with the SISU statistics
-- Typing the five ENEM scores
-- Choosing a state and a course
-- The result screen comparing the weighted average with the cut-off score, with a selector
-  for the student's quota category and the option to compare previous SISU editions
-The app has no account, no purchase and no user generated content. It asks for notification
-permission only when the student turns on an alert (on the home screen or on a course
-result); the rest of the app works without it.
+Passei no SISU 1.2 — Review guide
 
-2. APP PURPOSE
-Problem it solves: Brazilian students apply to public universities through SISU with their ENEM exam scores, and each course weighs the five exams differently. It is hard to know where a score is enough.
-Value it provides: the student types the five scores once and sees, course by course, whether the weighted average is above the cut-off score of previous SISU editions.
+No account, demo credentials, purchases or sign-in are required. The app is in Brazilian Portuguese and is intended for students comparing their ENEM scores to Brazilian university admission cutoffs. This is an independent simulator, not the government application for admission. Results are references, not guarantees. Public source: https://sisu.mec.gov.br/.
 
-3. ACCESS INSTRUCTIONS AND TEST CREDENTIALS
-No account or login exists. Every feature is open from the first launch.
-Steps to reach the core features:
-1. On the home screen tap "Simular com minhas notas".
-2. Type five scores from 0 to 1000, for example 900, 780, 760, 790 and 900, then tap "Continuar".
-3. Choose a state, for example "MG" (Minas Gerais), then tap "Continuar".
-4. Tap any course in the list to open its result.
-5. On the result screen, tap another year to compare editions.
+1. On first launch you can tap “Agora não” to skip the optional SISU notifications invitation. “Ativar notificações” requests iOS permission for general updates. Neither permission nor receipt of a push is needed for the simulation. On an upgrade, a short introduction to the bell may appear and can be dismissed.
+2. On the home screen, tap “Simular minha nota” (or “Simular com minhas notas” if you have saved scores). Enter five ENEM scores, for example 900, 780, 760, 790 and 900. Continue, choose a state such as MG and select a course.
+3. View the weighted average and gap to the cutoff. Try another admission category or edition where data is available. Save a favorite with the heart, or try the points planner. To compare options, simulate a second course, then use “Comparar opções”.
+4. The home screen shows the most simulated courses, your achievements and the bell for messages. Tap the bell and select “Testar aviso animado” to preview a local banner without waiting for an external notification. The home speaker controls sound and haptic preferences.
 
-4. EXTERNAL SERVICES
-Service / Purpose
-https://xtrisisu.com/api (our own server, Next.js with a PostgreSQL database on Supabase) / course list, weights, cut-off scores and statistics
-No third party SDK, no analytics SDK, no advertising and no sign-in provider is used.
-The app sends an anonymous event when a result is shown and another when the result is above
-or below the cut-off: the course code, the difference in points (rounded to two decimals) and
-a random identifier that lasts until the app is closed. The scores are never sent.
-When the student turns on notifications, the app sends the device's push token, the course
-codes being followed and the general alert switch to the same server. Scores are never sent.
-
-5. REGIONAL DIFFERENCES
-This app works the same in every region. Its content is in Portuguese and covers Brazilian universities only.
-
-6. REGULATED INDUSTRY DOCUMENTATION
-Not applicable. The cut-off scores and application numbers are public data published by the Brazilian Ministry of Education at sisu.mec.gov.br. The app is independent and is not affiliated with the Ministry of Education or the Brazilian government, as stated in the app description.
+Our HTTPS API at https://xtrisisu.com/api supplies courses, weights, cutoff references and aggregate statistics. The five individual exam scores stay on the device. When a result is viewed, the app records the course code, signed score gap rounded to two decimal places, result event and a random session identifier. For optional remote notifications the app registers its APNs token, general alert preference and the course and category codes followed. There is no advertising, tracking across apps or third-party analytics SDK. Content and features are the same across regions; admission data covers Brazil.

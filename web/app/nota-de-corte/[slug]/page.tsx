@@ -23,6 +23,7 @@ import {
   serializeJsonLd,
   universityPath,
 } from '@/lib/course-seo'
+import { formatModalityOptionLabel } from '@/utils/modality'
 import type { ReferenceType } from '@/types/course'
 
 interface PageProps {
@@ -191,7 +192,12 @@ export default async function CourseReferencePage({ params }: PageProps): Promis
               <tbody>
                 {editionReferences.map(reference => (
                   <tr key={`${reference.modalityId}-${reference.modalityOfficialName}`}>
-                    <th scope="row">{reference.modalityOfficialName}</th>
+                    <th scope="row">
+                      {formatModalityOptionLabel({
+                        id: reference.modalityId,
+                        name: reference.modalityOfficialName,
+                      })}
+                    </th>
                     <td className={styles.num}>{formatScore(reference.cutoff)}</td>
                   </tr>
                 ))}

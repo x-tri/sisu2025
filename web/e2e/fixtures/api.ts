@@ -26,7 +26,7 @@ export const MEDICINE_COURSE: CourseSearchItem = {
 };
 
 export const L1_MODALITY_ID = '686';
-export const L1_MODALITY_NAME = 'L1 — Escola pública e baixa renda';
+export const L1_MODALITY_NAME = 'Candidatos com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.';
 export const BROAD_MODALITY_ID = '41';
 export const BROAD_CUTOFF = 801.46;
 export const L1_CUTOFF = 769.86;
@@ -40,10 +40,13 @@ function reference(
   modalityId: string,
   modalityOfficialName: string,
   cutoff: number,
+  edition = 2026,
+  semester?: number,
 ): CourseReference {
   return {
     courseCode: MEDICINE_COURSE.code,
-    edition: 2026,
+    edition,
+    ...(semester ? { semester } : {}),
     modalityId,
     modalityOfficialName,
     cutoff,
@@ -95,6 +98,36 @@ const weights = {
   },
 };
 
+function modalityEntry(
+  code: number,
+  name: string,
+  cutoff: number,
+  edition: number,
+  semester?: number,
+) {
+  const ref = reference(String(code), name, cutoff, edition, semester);
+  return {
+    code,
+    name,
+    cut_score: cutoff,
+    applicants: 100,
+    vacancies: 12,
+    partial_scores: [],
+    verification: ref.verification,
+    reference: ref,
+  };
+}
+
+const QUILOMBOLA_REFERENCE = reference(
+  '689',
+  'Candidatos autodeclarados quilombolas, com renda familiar bruta per capita igual ou inferior a 1 salário mínimo e que tenham cursado integralmente o ensino médio em escolas públicas.',
+  740.12,
+  2026,
+);
+const L1_2024_REFERENCE = reference('612', L1_MODALITY_NAME, 754.2, 2024);
+const L1_2023_2_REFERENCE = reference('249', L1_MODALITY_NAME, 741.3, 2023, 2);
+const L1_2023_1_REFERENCE = reference('249', L1_MODALITY_NAME, 735.6, 2023, 1);
+
 export const COURSE_DETAIL_FIXTURE = {
   course: MEDICINE_COURSE,
   weights,
@@ -113,21 +146,67 @@ export const COURSE_DETAIL_FIXTURE = {
           verification: BROAD_REFERENCE.verification,
           reference: BROAD_REFERENCE,
         },
-        {
-          code: Number(L1_MODALITY_ID),
-          name: L1_MODALITY_NAME,
-          cut_score: L1_CUTOFF,
-          applicants: 120,
-          vacancies: 12,
-          partial_scores: [],
-          verification: L1_REFERENCE.verification,
-          reference: L1_REFERENCE,
-        },
+        modalityEntry(
+          Number(L1_MODALITY_ID),
+          L1_MODALITY_NAME,
+          L1_CUTOFF,
+          2026,
+        ),
+        modalityEntry(
+          Number(QUILOMBOLA_REFERENCE.modalityId),
+          QUILOMBOLA_REFERENCE.modalityOfficialName,
+          QUILOMBOLA_REFERENCE.cutoff ?? 0,
+          2026,
+        ),
+      ],
+    },
+    {
+      year: 2024,
+      modalities: [
+        modalityEntry(
+          Number(L1_2024_REFERENCE.modalityId),
+          L1_MODALITY_NAME,
+          754.2,
+          2024,
+        ),
+      ],
+    },
+    {
+      year: 2023,
+      semester: 2,
+      modalities: [
+        modalityEntry(
+          Number(L1_2023_2_REFERENCE.modalityId),
+          L1_MODALITY_NAME,
+          741.3,
+          2023,
+          2,
+        ),
+      ],
+    },
+    {
+      year: 2023,
+      semester: 1,
+      modalities: [
+        modalityEntry(
+          Number(L1_2023_1_REFERENCE.modalityId),
+          L1_MODALITY_NAME,
+          735.6,
+          2023,
+          1,
+        ),
       ],
     },
   ],
   // Ampla is deliberately first: the UI must still resolve L1 by its exact ID.
-  references: [BROAD_REFERENCE, L1_REFERENCE],
+  references: [
+    BROAD_REFERENCE,
+    L1_REFERENCE,
+    QUILOMBOLA_REFERENCE,
+    L1_2024_REFERENCE,
+    L1_2023_2_REFERENCE,
+    L1_2023_1_REFERENCE,
+  ],
   provenance: {
     generatedAt: checkedAt,
     capturedAt,

@@ -70,7 +70,7 @@ class ParityTest {
     }
 
     @Test fun brazilianFormats() {
-        assertEquals("812,40", Format.score(812.4))
+        assertEquals("812,4", Format.score(812.4))
         assertEquals("288.958", Format.grouped(288958))
         assertEquals("2,49 mi", Format.compact(2488887))
         assertEquals("289 mil", Format.compact(288958))

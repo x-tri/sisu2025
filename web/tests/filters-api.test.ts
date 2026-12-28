@@ -73,3 +73,31 @@ test('GET /api/filters responde 502 com no-store quando o catálogo falha', asyn
   assert.equal(response.status, 502)
   assert.equal(response.headers.get('cache-control'), 'no-store')
 })
+
+test('GET /api/filters type=courses prioriza ofertas ativas e trata nulo como ativo', async context => {
+  const base: CourseSearchItem = {
+    id: 1,
+    code: 100,
+    name: 'Curso A',
+    university: 'Universidade Federal de Juiz de Fora',
+    campus: 'Campus',
+    city: 'Juiz de Fora',
+    state: 'MG',
+    degree: 'Bacharelado',
+    schedule: 'Integral',
+  }
+  const catalog = [
+    { ...base, id: 1, code: 8105, name: 'ABI - Enfermagem', oferta_ultima_edicao: false },
+    { ...base, id: 2, code: 2127, name: 'Zootecnia', oferta_ultima_edicao: null },
+    { ...base, id: 3, code: 2126, name: 'Enfermagem', oferta_ultima_edicao: true },
+  ]
+  mockCatalog(context, catalog)
+
+  const response = await GET(new NextRequest(
+    'http://localhost/api/filters?type=courses&state=MG&city=Juiz%20de%20Fora&university=Universidade%20Federal%20de%20Juiz%20de%20Fora',
+  ))
+  const courses = await response.json() as Array<{ code: number }>
+
+  assert.equal(response.status, 200)
+  assert.deepEqual(courses.map(course => course.code), [2126, 2127, 8105])
+})

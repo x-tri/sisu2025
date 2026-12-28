@@ -14,7 +14,10 @@ export async function selectVerifiedL1Course(page: Page): Promise<void> {
   await expect(modality).toBeVisible();
   await modality.selectOption(L1_MODALITY_ID);
   await expect(page.getByRole('region', { name: 'Resumo da comparação' })).toBeVisible();
-  await expect(modality.locator('option:checked')).toHaveText(L1_MODALITY_NAME);
+  await expect(modality.locator('option:checked')).toHaveText(
+    `L1 · EP + renda · ${L1_MODALITY_NAME}`,
+  );
+  await expect(modality).toHaveValue('686');
 }
 
 export async function enterValidScores(page: Page, value = '770'): Promise<void> {

@@ -7,6 +7,7 @@ import {
     MODALITY_OPTIONS,
     getModalityAlias,
     getModalityCode,
+    getModalityShortName,
     matchModality,
 } from '../utils/modality';
 export { MODALITY_OPTIONS, getModalityCode, matchModality };
@@ -23,6 +24,10 @@ export function ModalityProvider({ children }: { children: ReactNode }) {
     const [selectedModality, setSelectedModality] = useState<string>('');
 
     const getModalityLabel = () => {
+        if (selectedModality) {
+            const short = getModalityShortName(selectedModality, '');
+            if (!short.startsWith('Modalidade ')) return short;
+        }
         const alias = getModalityAlias(selectedModality);
         const option = MODALITY_OPTIONS.find(o => o.code === alias);
         return option?.shortName || 'Modalidade selecionada';
