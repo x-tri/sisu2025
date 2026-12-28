@@ -317,6 +317,7 @@ private val MODALITY_MARKS = Regex("\\p{Mn}+")
 private val MODALITY_SPACES = Regex("\\s+")
 private val MODALITY_PCD = Regex("\\bpcd\\b")
 private val MODALITY_ONE_SALARY = Regex("\\b1(?:[,.]5)?\\s*salario")
+private val MODALITY_TRANS_QUOTA = Regex("\\btrans\\b|transex|transgener|travesti")
 
 internal fun normalizeModalityText(value: String): String =
     Normalizer.normalize(value, Normalizer.Form.NFD)
@@ -358,8 +359,7 @@ private fun modalityDimensions(value: String): ModalityDimensions {
         name.contains("rede de ensino privada ou publica")
             || name.contains("rede privada ou publica")
         )
-    val specificQuota = name.contains("trans")
-        || name.contains("travesti")
+    val specificQuota = MODALITY_TRANS_QUOTA.containsMatchIn(name)
         || name.contains("cigano")
         || name.contains("refugiado")
         || name.contains("rural")
@@ -472,7 +472,7 @@ internal fun modalityShortName(code: Int?, name: String): String {
     val normalized = normalizeModalityText(official)
     if (normalized.contains("quilomb")) return "Quilombola"
     if (normalized.contains("indigen")) return "Indígena"
-    if (normalized.contains("trans")) return "Trans"
+    if (MODALITY_TRANS_QUOTA.containsMatchIn(normalized)) return "Trans"
     if (normalized.contains("cigano")) return "Cigano"
     if (normalized.contains("rural") || normalized.contains("educacao do campo")) return "Rural"
     if (normalized.contains("defici")) return "PcD"

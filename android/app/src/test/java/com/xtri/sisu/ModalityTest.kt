@@ -265,4 +265,138 @@ class ModalityTest {
         assertTrue(onlyNil.pickableModalities.isEmpty())
         assertNull(onlyNil.initialModality)
     }
+
+    @Test fun transBoundaryAvoidsFalsePositivesAndKeepsTransQuotas() {
+        val teaPcd = "Candidatos com deficiência ou Transtorno do Espectro Autista"
+        val teaPublicSchool = "Candidatos com deficiência ou Transtorno do Espectro Autista que tenham cursado integralmente o ensino médio em escolas públicas."
+        val transfer = "Candidatos por transferência externa"
+        val transition = "Programa de transição acadêmica"
+
+        assertEquals("PcD", modalityShortName(950, teaPcd))
+        assertEquals(ModalityFamily.L13, inferStrictModalityFamily(teaPublicSchool))
+        assertEquals("L13 · EP + PcD", modalityShortName(951, teaPublicSchool))
+        assertEquals(transfer, modalityShortName(952, transfer))
+        assertEquals(transition, modalityShortName(953, transition))
+
+        for (label in listOf(
+            "Vagas reservadas para pessoas trans",
+            "Candidatos transexuais",
+            "Candidatos transgênero",
+            "Candidatos travestis",
+        )) {
+            assertEquals("Trans", modalityShortName(960, label))
+        }
+        assertEquals(
+            ModalityFamily.UNKNOWN,
+            inferStrictModalityFamily("Candidatos trans com renda familiar e ensino médio em escolas públicas"),
+        )
+        assertEquals(
+            ModalityFamily.UNKNOWN,
+            inferStrictModalityFamily("Candidatos travestis com ensino médio em escolas públicas"),
+        )
+    }
+
+    @Test fun alertMismatchClearsAfterManualChangeAndAllowsMissingFamily() {
+        val y2026 = YearScores(year = 2026, semester = 1, modalities = listOf(option(41), option(689)))
+        val y2023 = YearScores(year = 2023, semester = 1, modalities = listOf(option(41), option(249)))
+
+        val initialDivergence = evaluateResultAlertState(
+            manual = false,
+            alertMode = 689,
+            alertEdition = y2026.id,
+            editionId = y2023.id,
+            selectedEdition = y2023,
+            modality = null,
+            hasPickableOptions = true,
+        )
+        assertTrue(initialDivergence.alertMismatch)
+        assertFalse(initialDivergence.missingFamily)
+
+        val afterManualEditionSwitch = evaluateResultAlertState(
+            manual = true,
+            alertMode = 689,
+            alertEdition = y2026.id,
+            editionId = y2023.id,
+            selectedEdition = y2023,
+            modality = null,
+            hasPickableOptions = true,
+        )
+        assertFalse(afterManualEditionSwitch.alertMismatch)
+        assertTrue(afterManualEditionSwitch.missingFamily)
+
+        val afterManualModalitySwitch = evaluateResultAlertState(
+            manual = true,
+            alertMode = 689,
+            alertEdition = y2026.id,
+            editionId = y2026.id,
+            selectedEdition = y2026,
+            modality = option(41),
+            hasPickableOptions = true,
+        )
+        assertFalse(afterManualModalitySwitch.alertMismatch)
+        assertFalse(afterManualModalitySwitch.missingFamily)
+
+        val matchingAlert = evaluateResultAlertState(
+            manual = false,
+            alertMode = 689,
+            alertEdition = y2026.id,
+            editionId = y2026.id,
+            selectedEdition = y2026,
+            modality = option(689),
+            hasPickableOptions = true,
+        )
+        assertFalse(matchingAlert.alertMismatch)
+        assertFalse(matchingAlert.missingFamily)
+    }
+
+    @Test fun initialModalityIntentFallsBackToOtherEditionsAndSavedOptions() {
+        val y2026 = YearScores(year = 2026, semester = 1, modalities = listOf(option(41, "Ampla concorrência")))
+        val y2024 = YearScores(
+            year = 2024,
+            semester = 1,
+            modalities = listOf(option(900, "Candidatos com deficiência ou Transtorno do Espectro Autista que tenham cursado integralmente o ensino médio em escolas públicas.")),
+        )
+        val detail = CourseDetail(course = CourseInfo(name = "Medicina"), cutScores = listOf(y2026, y2024))
+
+        val fromOtherEdition = resolveInitialModalityIntent(
+            selected = y2026,
+            detail = detail,
+            previous = null,
+            alertMode = 900,
+        )
+        assertEquals(900, fromOtherEdition.code)
+        assertEquals(ModalityFamily.L13, fromOtherEdition.family)
+        assertEquals("L13 · EP + PcD", fromOtherEdition.label)
+
+        val saved = Simulation(
+            id = 1,
+            title = "Medicina",
+            school = "UF",
+            edition = y2026.id,
+            selected = 999,
+            options = listOf(SavedOption(code = 999, name = "Ação afirmativa salva", cut = 700.0, kind = "Corte", change = null)),
+            weights = null,
+            consulted = 1L,
+        )
+        val fromSaved = resolveInitialModalityIntent(
+            selected = y2026,
+            detail = detail,
+            previous = saved,
+            alertMode = null,
+        )
+        assertEquals(999, fromSaved.code)
+        assertEquals(ModalityFamily.UNKNOWN, fromSaved.family)
+        assertEquals("Ação afirmativa salva", fromSaved.label)
+
+        val onlyNil = YearScores(year = 2026, semester = 1, modalities = listOf(option(null, "Sem código oficial")))
+        val nilIntent = resolveInitialModalityIntent(
+            selected = onlyNil,
+            detail = CourseDetail(course = CourseInfo(name = "Medicina"), cutScores = listOf(onlyNil)),
+            previous = null,
+            alertMode = null,
+        )
+        assertNull(nilIntent.code)
+        assertNull(nilIntent.family)
+        assertNull(nilIntent.label)
+    }
 }

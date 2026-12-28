@@ -116,6 +116,7 @@ export function normalizeModalityText(value: string): string {
 
 const EXPLICIT_TOKEN = /\bl(10|13|14|1|2|5|6|9)\b/i;
 const EXPLICIT_SHORT_TOKEN = /\(L\d+\)/;
+const TRANS_QUOTA_PATTERN = /\btrans\b|transex|transgener|travesti/;
 
 function parseDimensions(modalityName: string) {
     const name = normalizeModalityText(modalityName);
@@ -160,7 +161,7 @@ export function getModalityCode(modalityName: string): string {
     if (quilombola) return 'quilombola';
     if (pcd && ampla) return 'deficiencia';
 
-    if (name.includes('trans') || name.includes('travesti')) return 'trans';
+    if (TRANS_QUOTA_PATTERN.test(name)) return 'trans';
     if (name.includes('cigano')) return 'ciganos';
     if (name.includes('refugiado')) return 'other';
     if (name.includes('rural') || name.includes('campo')) return 'rural';
@@ -197,8 +198,7 @@ function inferStrictModalityFamily(modalityName: string): ModalityFamily {
     if (pcd && ampla && !publicSchool) return 'broad-pcd';
     if (ampla && !pcd && !quilombola && !pp && !indigenous) return 'broad-competition';
     if (institutionalPcd) return 'institutional-pcd';
-    const specificQuota = name.includes('trans')
-        || name.includes('travesti')
+    const specificQuota = TRANS_QUOTA_PATTERN.test(name)
         || name.includes('cigano')
         || name.includes('refugiado')
         || name.includes('rural')
@@ -290,9 +290,8 @@ export function getModalityShortName(
 
 const COLLATOR = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 
-function canonicalRank(code: string | number | null | undefined): number {
-    const definition = BY_CODE.get(String(code ?? ''));
-    return definition ? definition.rank : 11;
+function canonicalRank(option: ModalityOption): number {
+    return BY_FAMILY.get(getModalityFamily(option.name, option.id))?.rank ?? 11;
 }
 
 function numericCodeOrMax(id: string): number {
@@ -303,7 +302,7 @@ export function compareModalities(
     left: ModalityOption,
     right: ModalityOption,
 ): number {
-    const rank = canonicalRank(left.id) - canonicalRank(right.id);
+    const rank = canonicalRank(left) - canonicalRank(right);
     if (rank !== 0) return rank;
 
     const leftShort = normalizeModalityText(getModalityShortName(left.id, left.name));

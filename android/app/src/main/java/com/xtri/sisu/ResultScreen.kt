@@ -50,6 +50,50 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal data class InitialModalityIntent(
+    val code: Int?,
+    val family: ModalityFamily?,
+    val label: String?,
+)
+
+internal fun resolveInitialModalityIntent(
+    selected: YearScores?,
+    detail: CourseDetail,
+    previous: Simulation?,
+    alertMode: Int?,
+): InitialModalityIntent {
+    val initialCode = alertMode ?: previous?.selected ?: selected?.initialModality?.modalityCode
+        ?: return InitialModalityIntent(code = null, family = null, label = null)
+    val initialObject = selected?.modalities?.firstOrNull { it.modalityCode == initialCode }
+        ?: detail.cutScores.flatMap { it.modalities }.firstOrNull { it.modalityCode == initialCode }
+    val savedOption = previous?.options?.firstOrNull { it.code == initialCode }
+    val family = initialObject?.family
+        ?: modalityFamily(initialCode, savedOption?.name.orEmpty())
+    val label = initialObject?.shortName
+        ?: savedOption?.name?.takeIf { it.isNotBlank() }
+        ?: modalityShortName(initialCode, "")
+    return InitialModalityIntent(code = initialCode, family = family, label = label)
+}
+
+internal data class ResultAlertState(
+    val alertMismatch: Boolean,
+    val missingFamily: Boolean,
+)
+
+internal fun evaluateResultAlertState(
+    manual: Boolean,
+    alertMode: Int?,
+    alertEdition: Int?,
+    editionId: Int?,
+    selectedEdition: YearScores?,
+    modality: Modality?,
+    hasPickableOptions: Boolean,
+): ResultAlertState {
+    val alertMismatch = !manual && alertMode != null && (alertEdition != editionId || modality?.modalityCode != alertMode)
+    val missingFamily = !alertMismatch && selectedEdition != null && modality == null && hasPickableOptions
+    return ResultAlertState(alertMismatch = alertMismatch, missingFamily = missingFamily)
+}
+
 @Composable
 fun ResultScreen(code: Int, scores: Scores, onBack: () -> Unit, alertMode: Int?, alertEdition: Int?, onAnother: () -> Unit) {
     val shelf = LocalShelf.current
@@ -91,17 +135,12 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
     val fx = LocalEffects.current
     val consulted = remember(detail) { System.currentTimeMillis() }
     val previous = remember(code) { shelf.data.recent.firstOrNull { it.id == code } }
-    val initialCode = alertMode ?: previous?.selected ?: selected?.initialModality?.modalityCode
-    val initialObject = remember(code, detail, alertMode) {
-        selected?.modalities?.firstOrNull { it.modalityCode == initialCode }
+    val initialIntent = remember(code, detail, alertMode) {
+        resolveInitialModalityIntent(selected, detail, previous, alertMode)
     }
-    var preferred by remember(code, alertMode) { mutableStateOf(initialCode) }
-    var preferredFamily by remember(code, alertMode) {
-        mutableStateOf(initialObject?.family ?: initialCode?.let { modalityFamily(it, "") })
-    }
-    var preferredLabel by remember(code, alertMode) {
-        mutableStateOf(initialObject?.shortName ?: initialCode?.let { modalityShortName(it, "") })
-    }
+    var preferred by remember(code, alertMode) { mutableStateOf(initialIntent.code) }
+    var preferredFamily by remember(code, alertMode) { mutableStateOf(initialIntent.family) }
+    var preferredLabel by remember(code, alertMode) { mutableStateOf(initialIntent.label) }
     var manual by remember(code, alertMode) { mutableStateOf(false) }
     val modalities = remember(selected) { selected?.orderedModalities.orEmpty() }
     val options = modalities.filter { it.modalityCode != null }
@@ -154,11 +193,15 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
     if (comparing) ComparisonView(scores) { comparing = false }
 
     ScreenColumn(spacing = Space.l) {
-        val alertMismatch = alertMode != null && (alertEdition != editionId || modality?.modalityCode != alertMode)
-        val missingFamily = !alertMismatch
-            && selected != null
-            && modality == null
-            && options.isNotEmpty()
+        val (alertMismatch, missingFamily) = evaluateResultAlertState(
+            manual = manual,
+            alertMode = alertMode,
+            alertEdition = alertEdition,
+            editionId = editionId,
+            selectedEdition = selected,
+            modality = modality,
+            hasPickableOptions = options.isNotEmpty(),
+        )
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             if (alertMismatch) {
                 Text("Edição ou modalidade diferente do aviso. Confira a opção exibida abaixo.", style = Type.subheadline, color = Palette.accentEdge)
