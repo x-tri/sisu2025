@@ -4,7 +4,7 @@ import UserNotifications
 
 /// Push notifications: the courses the student follows and the general SISU alerts.
 /// Like the scores, the list lives on the phone. The server gets only the device token, the
-/// followed course codes and the general switch, never the scores, so a push says what changed
+/// followed course and modality codes and the general switch, never the scores, so a push says what changed
 /// and the verdict is worked out here when the student opens it.
 @MainActor @Observable
 final class Push {
@@ -15,6 +15,10 @@ final class Push {
         static let courses = "push_courses", general = "push_general", token = "push_token"
     }
 
+    private(set) var modes: [String: Int] {
+        didSet { UserDefaults.standard.set(modes, forKey: "sisu.pushModes") }
+    }
+    func mode(_ code: Int) -> Int { modes[String(code)] ?? 41 }
     private(set) var followed: [Int] {
         didSet { UserDefaults.standard.set(followed, forKey: Key.courses) }
     }
@@ -24,7 +28,6 @@ final class Push {
     private(set) var status: UNAuthorizationStatus = .notDetermined
     /// The course a tapped notification asks to open; the navigation consumes it.
     var opened: Int?
-
     private var token: String? {
         didSet { UserDefaults.standard.set(token, forKey: Key.token) }
     }
@@ -35,6 +38,7 @@ final class Push {
     private var needsSync = false
 
     private init() {
+        modes = UserDefaults.standard.dictionary(forKey: "sisu.pushModes") as? [String: Int] ?? [:]
         followed = UserDefaults.standard.array(forKey: Key.courses) as? [Int] ?? []
         general = UserDefaults.standard.bool(forKey: Key.general)
         token = UserDefaults.standard.string(forKey: Key.token)
@@ -47,14 +51,21 @@ final class Push {
     /// Follows or unfollows a course. Following asks for permission the first time;
     /// returns false when the student refused it, so the screen can point to Settings.
     @discardableResult
-    func toggle(_ code: Int) async -> Bool {
+    func toggle(_ code: Int, mode: Int) async -> Bool {
         if let index = followed.firstIndex(of: code) {
+            if self.mode(code) != mode {
+                modes[String(code)] = mode
+                sync()
+                return true
+            }
+            modes.removeValue(forKey: String(code))
             followed.remove(at: index)
             sync()
             return true
         }
         guard followed.count < Self.maxCourses, await allow() else { return false }
-        followed.append(code)
+        modes[String(code)] = mode
+        if !followed.contains(code) { followed.append(code) }
         sync()
         return true
     }
@@ -104,8 +115,9 @@ final class Push {
         #else
         let environment = "production"
         #endif
-        let body: [String: Any] = ["token": token, "environment": environment, "courses": followed, "general": general]
-        let signature = "\(token)|\(environment)|\(followed)|\(general)"
+        let modalities = Dictionary(uniqueKeysWithValues: followed.map { (String($0), mode($0)) })
+        let body: [String: Any] = ["token": token, "environment": environment, "courses": followed, "modalities": modalities, "general": general]
+        let signature = "\(token)|\(environment)|\(followed)|\(followed.map(mode))|\(general)"
         guard signature != synced, let data = try? JSONSerialization.data(withJSONObject: body) else { return }
 
         var request = URLRequest(url: API.base.appending(path: "push/devices"))
@@ -145,42 +157,54 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Simulators without push and phones offline land here; the next launch tries again.
     }
 
-    /// With the app open, a change to a course still shows as a banner.
+    // While active the in-app banner is the only sound and visual notification.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        let item = Bulletin.notification(notification)
+        await MainActor.run { Inbox.shared.receive(item, animate: true) }
+        return []
     }
 
-    /// A tap on a course's notification opens that course's result.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let code = (response.notification.request.content.userInfo["course_code"] as? NSNumber)?.intValue
-        guard let code, code > 0 else { return }
-        await MainActor.run { Push.shared.opened = code }
+        let item = Bulletin.notification(response.notification)
+        await MainActor.run { Inbox.shared.open(item) }
     }
 }
 
 /// On a result: get a push whenever this course's cut score changes.
 struct FollowCourseButton: View {
+    @Environment(CourseShelf.self) private var shelf
     let code: Int
+    let mode: Int
+    let label: String
     @State private var push = Push.shared
     @State private var askSettings = false
     @State private var full = false
 
     var body: some View {
-        let following = push.isFollowing(code)
+        let following = push.isFollowing(code) && push.mode(code) == mode
+        let switching = push.isFollowing(code) && !following
         Button {
             Task {
-                if await push.toggle(code) { return }
+                if await push.toggle(code, mode: mode) {
+                    if !following { shelf.unlock(.following) }
+                    Feedback.shared.play(following ? .select : .bell)
+                    return
+                }
                 if push.followed.count >= Push.maxCourses { full = true } else { askSettings = true }
             }
         } label: {
-            Label(following ? "Acompanhando este curso" : "Avisar quando o corte mudar",
+            Label(following ? "Parar de acompanhar" : switching ? "Trocar modalidade do aviso" : "Avisar quando o corte mudar",
                   systemImage: following ? "bell.fill" : "bell")
                 .padding(.horizontal, Space.m)
         }
         .buttonStyle(SoftButtonStyle())
-        .sensoryFeedback(.success, trigger: following) { _, now in now }
         .accessibilityHint(following ? "Toque para parar de acompanhar este curso" : "Você recebe uma notificação a cada mudança da nota de corte")
+        .disabled(!following && mode != 41 && !Inbox.shared.supportsModes)
+        Text(!following && mode != 41 && !Inbox.shared.supportsModes
+             ? "Aguardando conexão com o serviço de modalidades."
+             : "\(label) · Uma modalidade por curso na edição ativa. Ao ativar, você compartilha os códigos do curso e da modalidade com a XTRI, sem enviar suas notas.")
+            .font(.footnote).foregroundStyle(Theme.inkSoft)
         .notificationsDeniedAlert(isPresented: $askSettings)
         .alert("Limite de cursos", isPresented: $full) {
             Button("OK", role: .cancel) {}
@@ -198,7 +222,7 @@ struct GeneralAlertsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Toggle(isOn: Binding(get: { push.general }, set: { on in
-                Task { if !(await push.setGeneral(on)) { askSettings = true } }
+                Task { if await push.setGeneral(on) { Feedback.shared.play(.select) } else { askSettings = true } }
             })) {
                 Label("Avisos do SISU", systemImage: "bell.badge").font(.headline)
             }

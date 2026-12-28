@@ -28,7 +28,7 @@ struct CourseStep: View {
                     .foregroundStyle(Theme.inkSoft)
 
                 if failed {
-                    Button("Tentar de novo") { Task { await load() } }.buttonStyle(SoftButtonStyle())
+                    Button("Tentar de novo") { Feedback.shared.play(.press); Task { await load() } }.buttonStyle(SoftButtonStyle())
                 } else if courses.isEmpty && loading {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.xl)
                 }
@@ -50,7 +50,7 @@ struct CourseStep: View {
                             .foregroundStyle(Theme.inkSoft)
                             .frame(maxWidth: .infinity)
                     }
-                    Button("Carregar mais cursos") { Task { await loadMore() } }
+                    Button("Carregar mais cursos") { Feedback.shared.play(.press); Task { await loadMore() } }
                         .buttonStyle(SoftButtonStyle())
                 }
             }
@@ -171,14 +171,15 @@ struct DifferenceBadge: View {
 
     var body: some View {
         let above = difference >= 0
-        Text((above ? "+" : "") + difference.score)
+        let small = difference != 0 && abs(difference) < 0.1
+        Text(difference == 0 ? "No corte" : (above ? "+" : "−") + (small ? "<0,1" : abs(difference).score))
             .font(.caption.bold().monospacedDigit())
             .padding(.horizontal, Space.s)
             .padding(.vertical, 3)
             .background((above ? Theme.green : Theme.red).opacity(0.15), in: .capsule)
             .foregroundStyle(above ? Theme.greenEdge : Theme.redEdge)
-            .accessibilityLabel(above
-                ? "Sua nota está \(difference.score) pontos acima do corte"
-                : "Sua nota está \((-difference).score) pontos abaixo do corte")
+            .accessibilityLabel(difference == 0 ? "Sua média igualou o corte" : above
+                ? "Sua nota está \(difference.gapLabel) pontos acima do corte"
+                : "Sua nota está \((-difference).gapLabel) pontos abaixo do corte")
     }
 }

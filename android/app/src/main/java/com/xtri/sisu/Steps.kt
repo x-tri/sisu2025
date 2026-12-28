@@ -55,22 +55,24 @@ private val subjectIcons = listOf(Icons.Filled.Edit, Icons.Filled.ChatBubble, Ic
 
 @Composable
 fun ScoresStep(scores: Scores, onBack: () -> Unit, onNext: () -> Unit) {
+    var gaze by remember { mutableStateOf(2) }
     Screen(step = 1, onBack = onBack, bottom = { PrimaryButton("Continuar", enabled = scores.complete, onClick = onNext) }) {
         ScreenColumn {
             MascotSays(
                 if (scores.complete) "Anotado! Sua média simples é ${Format.score(scores.values.sum() / 5)}. Bora ver onde dá para passar?"
                 else "Oi! Me conta: quais foram suas notas no ENEM?",
+                pose = if (scores.complete) Pose.Thumb else Pose.Eyes, gaze = gaze,
             )
             Text("Digite as cinco notas, de 0 a 1000. Elas ficam salvas só neste aparelho.", style = Type.subheadline, color = Palette.inkSoft)
-            Scores.subjects.forEachIndexed { index, subject -> ScoreField(scores, index, subject) }
+            Scores.subjects.forEachIndexed { index, subject -> ScoreField(scores, index, subject) { gaze = index } }
         }
     }
 }
 
 @Composable
-private fun ScoreField(scores: Scores, index: Int, subject: String) {
-    // Zero shows as empty so the placeholder appears and typing needs no delete.
-    var text by remember { mutableStateOf(scores.values[index].takeIf { it > 0 }?.let(Format::plain).orEmpty()) }
+private fun ScoreField(scores: Scores, index: Int, subject: String, onFocus: () -> Unit) {
+    val fx = LocalEffects.current
+    var text by remember { mutableStateOf(scores.values[index].takeIf { scores.filled[index] }?.let { it.toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',') }.orEmpty()) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     Row(
@@ -88,12 +90,10 @@ private fun ScoreField(scores: Scores, index: Int, subject: String) {
         BasicTextField(
             value = text,
             onValueChange = { typed ->
-                val clean = typed.replace('.', ',').filter { it.isDigit() || it == ',' }
-                if (clean.count { it == ',' } > 1) return@BasicTextField
-                val value = if (clean.isEmpty()) 0.0 else clean.replace(',', '.').toDoubleOrNull() ?: return@BasicTextField
-                if (!Scores.isValid(value)) return@BasicTextField
-                text = clean
-                scores.set(index, value)
+                text = typed.replace('.', ',')
+                val complete = scores.complete
+                scores.set(index, Scores.input(text))
+                if (!complete && scores.complete) fx.play(Cue.Points)
             },
             textStyle = Type.figure.copy(color = Palette.ink, textAlign = TextAlign.End),
             singleLine = true,
@@ -102,7 +102,7 @@ private fun ScoreField(scores: Scores, index: Int, subject: String) {
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(focus)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { if (it.isFocused && !focused) { onFocus(); fx.play(Cue.Tap) }; focused = it.isFocused }
                 .semantics { contentDescription = subject },
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterEnd) {
@@ -111,6 +111,9 @@ private fun ScoreField(scores: Scores, index: Int, subject: String) {
                 }
             },
         )
+    }
+    if (text.isNotEmpty() && !scores.filled[index]) {
+        Text("$subject: digite uma nota de 0 a 1000.", style = Type.footnote, color = Palette.redEdge)
     }
 }
 
@@ -126,7 +129,7 @@ private val stateNames = mapOf(
 @Composable
 fun StateStep(scores: Scores, onBack: () -> Unit, onNext: () -> Unit) {
     val states = remember { mutableStateListOf<String>() }
-    val haptics = LocalHapticFeedback.current
+    val fx = LocalEffects.current
     // The server lists only states that have courses; offline, every state is offered.
     LaunchedEffect(Unit) {
         if (states.isEmpty()) states.addAll(runCatching { Api.states() }.getOrNull() ?: stateNames.keys.sorted())
@@ -156,7 +159,7 @@ fun StateStep(scores: Scores, onBack: () -> Unit, onNext: () -> Unit) {
                         .choice(selected)
                         .clickable {
                             scores.choose(uf)
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            fx.play(Cue.Select)
                         }
                         .semantics(mergeDescendants = true) {
                             contentDescription = name

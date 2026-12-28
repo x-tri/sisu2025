@@ -4,6 +4,15 @@ import SwiftUI
 struct ResultView: View {
     let code: Int
     @Binding var path: [Step]
+    let alert: UUID?
+    @Environment(CourseShelf.self) private var shelf
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var reaction: MascotPose?
+    @State private var pulse = 0
+    @State private var notice: ReactionNotice?
+    @State private var notified = false
+    @State private var missingReference = false
+    @State private var refreshFailed = false
 
     @Environment(Scores.self) private var scores
     @AppStorage("state") private var state = ""
@@ -11,6 +20,9 @@ struct ResultView: View {
     @State private var failed = false
     @State private var editionID: Int?
     @State private var modalityID: Int?
+    @State private var consulted = Date()
+    @State private var comparing = false
+    @State private var planning = false
     @State private var trackedResult = ""
 
     var body: some View {
@@ -24,33 +36,119 @@ struct ResultView: View {
                 .padding(Space.l)
                 .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: Space.m) {
+                    MascotSprite(pose: .calculating).frame(width: 154, height: 154)
+                    ProgressView("Consultando pesos e notas de corte…")
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .screen()
         .navigationBarTitleDisplayMode(.inline)
-        .task { if detail == nil { await load() } }
-        .task(id: trackingKey) { track() }
-        .onChange(of: editionID) { _, _ in
-            guard let detail,
-                  let selected = detail.cutScores.first(where: { $0.id == editionID }) else { return }
-            if !selected.modalities.contains(where: { $0.modalityCode != nil && $0.modalityCode == modalityID }) {
-                modalityID = Self.defaultModality(in: selected)?.modalityCode
+        .toolbar {
+            if let course = detail?.course {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let saved = shelf.contains(code)
+                    Button {
+                        let subtitle = [course.university, course.city, course.campus, course.schedule]
+                            .compactMap { $0 }.joined(separator: " · ")
+                        let added = shelf.toggle(SavedCourse(id: code, name: course.name, subtitle: subtitle))
+                        if added { announce(.favorite, "Curso salvo nos favoritos") }
+                        else { notice = nil; Feedback.shared.play(.tap) }
+                    } label: {
+                        Image(systemName: saved ? "heart.fill" : "heart").foregroundStyle(Theme.accentEdge)
+                    }
+                    .accessibilityLabel(saved ? "Remover dos favoritos" : "Salvar nos favoritos")
+                }
             }
         }
+        .overlay(alignment: .top) { noticeView }
+        .task(id: notice?.id) {
+            guard notice != nil else { return }
+            do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
+            withAnimation(reduced ? nil : .easeOut(duration: 0.16)) { notice = nil }
+        }
+        .task { if detail == nil { await load() } }
+        .task(id: trackingKey) { track() }
+    }
+
+    private struct ReactionNotice: Identifiable {
+        let id = UUID()
+        let pose: MascotPose
+        let text: String
+    }
+
+    @ViewBuilder private var noticeView: some View {
+        if let notice {
+            HStack(spacing: Space.m) {
+                MascotSprite(pose: notice.pose).frame(width: 78, height: 78)
+                Text(notice.text).font(.headline).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, Space.l)
+            .padding(.top, Space.s)
+            .background(.regularMaterial, in: .rect(cornerRadius: Radius.card))
+            .padding(.horizontal, Space.m)
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .id(notice.id)
+        }
+    }
+
+    private func announce(_ pose: MascotPose, _ text: String, play: Bool = true) {
+        notice = ReactionNotice(pose: pose, text: text)
+        if play { Feedback.shared.play(pose.cue) }
+        AccessibilityNotification.Announcement(text).post()
     }
 
     private func load() async {
         failed = false
+        refreshFailed = false
         do {
             let loaded = try await API.course(code: code)
-            detail = loaded
+            try Task.checkCancellation()
             let newest = loaded.cutScores.max { $0.id < $1.id }
-            editionID = newest?.id
-            modalityID = Self.defaultModality(in: newest)?.modalityCode
+            let changed = shelf.newCutoff(code: code, latest: newest)
+            let refresh = detail != nil
+            let isAlert = alert != nil && !notified
+            detail = loaded
+            consulted = Date()
+            let saved = shelf.data.recent.first { $0.id == code }
+            let restoring = !refresh && alert == nil && !isAlert
+            let target = isAlert ? Inbox.shared.currentTarget : nil
+            let requested = target?.edition.flatMap { id in loaded.cutScores.first { $0.id == id } }
+            let selection = requested ?? (restoring ? loaded.cutScores.first { $0.id == saved?.edition } ?? newest : newest)
+            editionID = selection?.id
+            let preferred = target?.mode ?? (refresh ? modalityID : saved?.selected)
+            modalityID = selection?.modalities.first { $0.modalityCode != nil && $0.modalityCode == preferred }?.modalityCode
+                ?? Self.defaultModality(in: selection)?.modalityCode
+            missingReference = (target?.edition != nil && requested == nil) || (target?.mode != nil && target?.mode != modalityID)
+            if (changed || isAlert) && !missingReference { rememberSelection(loaded) }
+            if changed || isAlert {
+                notified = true
+                let message = changed && !isAlert ? "Novo corte da ampla concorrência" : "Aviso para este curso"
+                announce(.bell, message, play: !isAlert)
+                reaction = nil
+            } else { respond(loaded) }
         } catch {
-            failed = true
+            guard !Task.isCancelled else { return }
+            if detail == nil { failed = true } else { refreshFailed = true }
         }
+    }
+
+    private func rememberSelection(_ detail: CourseDetail) {
+        let result = resultData(detail)
+        guard let year = result.selected else { return }
+        let record = Simulation(code: code, course: detail.course, year: year, modality: result.modality,
+                                weights: result.weights, consulted: consulted,
+                                previous: shelf.data.recent.first { $0.id == code })
+        shelf.record(record, university: detail.course.university, complete: scores.complete, verdict: result.verdict)
+    }
+
+    private func respond(_ detail: CourseDetail) {
+        rememberSelection(detail)
+        notice = nil
+        reaction = shelf.reaction(code: code, verdict: resultData(detail).verdict)
+        pulse += 1
+        if let reaction { Feedback.shared.play(reaction.cue) }
+        else if pulse > 1 { Feedback.shared.play(.select) }
     }
 
     private static func defaultModality(in edition: YearScores?) -> Modality? {
@@ -80,13 +178,15 @@ struct ResultView: View {
                 return (a.modalityCode ?? 0) < (b.modalityCode ?? 0)
             }
         let modality = data.modality
-        let partials = (modality?.partialScores ?? modality?.reference?.partialScores ?? [])
-            .filter { $0.score > 0 }
-            .sorted { $0.dayNumber < $1.dayNumber }
+        let partials = modality?.partials ?? []
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.xs) {
+                    if missingReference {
+                        Text("A opção do aviso não está disponível. Confira a edição e a modalidade exibidas abaixo.")
+                            .foregroundStyle(Theme.accentEdge).font(.headline)
+                    }
                     Text(course.name).font(.screenTitle).accessibilityAddTraits(.isHeader)
                     Text([course.university, course.campus, course.city.map { "\($0)-\(course.state ?? "")" }]
                         .compactMap { $0 }.joined(separator: " · "))
@@ -102,23 +202,54 @@ struct ResultView: View {
                             .foregroundStyle(Theme.inkSoft)
                         ChipPicker(label: "Modalidade de concorrência",
                                    options: pickable.map { (value: $0.modalityCode, title: $0.shortName) },
-                                   selection: Binding(get: { modality?.modalityCode }, set: { modalityID = $0 }))
+                                   selection: Binding(get: { modality?.modalityCode }, set: {
+                                       modalityID = $0
+                                       respond(detail)
+                                   }), reactsWithMascot: true)
                     }
                 }
 
+                if refreshFailed {
+                    Button("Não foi possível atualizar. Tentar de novo") { Feedback.shared.play(.press); Task { await load() } }
+                        .buttonStyle(SoftButtonStyle())
+                }
                 VerdictCard(verdict: data.verdict, edition: edition,
                             modalityName: modality?.shortName ?? "ampla concorrência",
-                            average: data.average?.score ?? "–", cutoff: data.cutoff?.score ?? "–")
+                            average: data.average?.score ?? "–", cutoff: data.cutoff?.score ?? "–",
+                            pose: reaction, pulse: pulse, complete: scores.complete,
+                            tip: data.guidance)
 
                 ReferenceNote(reference: modality?.reference,
                               modalityName: modality?.shortName ?? "ampla concorrência",
                               edition: edition)
 
-                FollowCourseButton(code: code)
+                if let item = shelf.data.recent.first(where: { $0.id == code }), scores.complete {
+                    if let cut = data.cutoff, let weights = data.weights, data.average != nil {
+                        Button { Feedback.shared.play(.press); planning = true } label: {
+                            Label("Planejar meus pontos", systemImage: "target")
+                        }.buttonStyle(SoftButtonStyle())
+                            .sheet(isPresented: $planning) { PlannerView(item: item, weights: weights, cutoff: cut) }
+                    }
+                    if shelf.data.recent.count > 1 {
+                        Button { Feedback.shared.play(.press); comparing = true } label: {
+                            Label("Comparar opções", systemImage: "arrow.left.arrow.right")
+                        }.buttonStyle(SoftButtonStyle()).sheet(isPresented: $comparing) { ComparisonView() }
+                    }
+                }
+                if Bundle.main.bundleIdentifier != "com.xtri.sisu.beta", let modality, let mode = modality.modalityCode {
+                    FollowCourseButton(code: code, mode: mode, label: modality.shortName)
+                }
 
                 if data.editions.count > 1 {
                     ChipPicker(label: "Edição do SISU", options: data.editions.map { (Int?.some($0.id), label($0)) },
-                               selection: $editionID)
+                               selection: Binding(get: { editionID }, set: { value in
+                                   guard let selected = data.editions.first(where: { $0.id == value }) else { return }
+                                   editionID = value
+                                   if !selected.modalities.contains(where: { $0.modalityCode != nil && $0.modalityCode == modalityID }) {
+                                       modalityID = Self.defaultModality(in: selected)?.modalityCode
+                                   }
+                                   respond(detail)
+                               }), reactsWithMascot: true)
                 }
 
                 if let weights = data.weights {
@@ -128,7 +259,7 @@ struct ResultView: View {
                             // Some courses store 0,01 as a placeholder for "no minimum".
                             let minimum = weights.minimos?.ordered[index].flatMap { $0 >= 1 ? " · mín. \($0.formatted())" : nil }
                             LabeledContent(Scores.subjects[index]) {
-                                Text("\(scores.values[index].formatted()) × peso \(weights.pesos.ordered[index].map { $0.formatted() } ?? "–")\(minimum ?? "")")
+                                Text("\(scores.values[index].score) × peso \(weights.pesos.ordered[index].map { $0.formatted() } ?? "–")\(minimum ?? "")")
                                     .monospacedDigit()
                                     .foregroundStyle(Theme.inkSoft)  // the default gray of a value is too faint here
                             }
@@ -165,7 +296,7 @@ struct ResultView: View {
                                     Text(modality.effectiveCut?.score ?? "–").font(.headline.monospacedDigit())
                                     // Under a minimum the student is out of every modality, so no green badge.
                                     if let average = data.average, let cut = modality.effectiveCut, data.issues.isEmpty {
-                                        DifferenceBadge(difference: Scores.rounded2(average - cut))
+                                        DifferenceBadge(difference: Scores.rounded2(Scores.rounded2(average) - Scores.rounded2(cut)))
                                     }
                                 }
                             }
@@ -176,19 +307,10 @@ struct ResultView: View {
                     .card(padding: 0)
                 }
 
-                if partials.count > 1 {
-                    Text("Parciais · \(modality?.shortName ?? "ampla concorrência")").font(.headline).padding(.top, Space.s)
-                    Chart(partials) {
-                        LineMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
-                        PointMark(x: .value("Dia", "Dia \($0.day)"), y: .value("Corte", $0.score))
-                            .annotation(position: .top, spacing: 4) { [score = $0.score] in
-                                Text(score.score).font(.caption2.weight(.bold).monospacedDigit())
-                            }
-                    }
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .chartXScale(range: .plotDimension(padding: 24))  // room for the first and last labels
-                    .frame(height: 180)
-                    .card()
+                if let modality, !partials.isEmpty {
+                    CutHistory(partials: partials, modality: modality, average: data.average)
+                        .id("\(data.selected?.id ?? 0):\(modality.id)")
+                        .id("\(edition):\(modality.id)")
                 }
 
                 Text("A nota de corte muda a cada edição: este resultado é uma simulação, não uma garantia de vaga. Fonte: sisu.mec.gov.br, via XTRI. Valores ainda não verificados com o MEC.")
@@ -221,6 +343,16 @@ struct ResultView: View {
         let issues: [String]
         let verdict: Verdict
         let cutoff: Double?
+
+        var guidance: String {
+            guard let weights else { return "Compare também outros cursos." }
+            let values = weights.pesos.ordered.compactMap { $0 }
+            guard values.count == 5, let max = values.max(), max > 0 else { return "Compare também outros cursos." }
+            let subjects = Scores.subjects.indices.filter { values[$0] == max }.map { Scores.subjects[$0] }
+            if subjects.count == 1 { return "Dica: \(subjects[0]) tem o maior peso." }
+            if subjects.count == 2 { return "Dica: \(subjects.joined(separator: " e ")) têm os maiores pesos." }
+            return "Compare os pesos com os de outro curso."
+        }
     }
 
     private func resultData(_ detail: CourseDetail) -> ResultData {
@@ -275,29 +407,27 @@ struct VerdictCard: View {
     let modalityName: String
     let average: String
     let cutoff: String
+    let pose: MascotPose?
+    let pulse: Int
+    let complete: Bool
+    let tip: String
 
     var body: some View {
-        let look: (mood: Mood, title: String, text: String, colors: [Color]) = switch verdict {
+        let look: (pose: MascotPose, title: String, text: String, colors: [Color]) = switch verdict {
+        case .above(0):
+            (.near, "Na nota de corte", "Sua média igualou o corte de \(modalityName) em \(edition).", Theme.neutralGradient)
         case .above(let points):
-            (.happy, "Você passaria!",
-             "Sua média ficou \(points.score) acima do corte de \(modalityName) em \(edition).",
-             Theme.greenGradient)
+            (.jump, "Acima do corte!", "Sua média ficou \(points.gapLabel) acima do corte de \(modalityName) em \(edition).", Theme.greenGradient)
         case .below(let points):
-            (.sad, "Ainda não deu",
-             "Faltaram \(points.score) pontos para o corte de \(modalityName) em \(edition). Bora simular outro curso?",
-             Theme.redGradient)
+            (points <= 1 ? .near : .idea, points <= 1 ? "Por pouco!" : "Abaixo do corte",
+             "Sua média ficou \(points.gapLabel) abaixo do corte de \(modalityName) em \(edition). \(tip)", Theme.navyGradient)
         case .belowMinimum(let subjects):
-            (.sad, "Abaixo da nota mínima",
-             "Este curso exige uma nota mínima que você não atingiu em: \(subjects.joined(separator: ", ")).",
-             Theme.redGradient)
+            (.idea, "Abaixo da mínima", "Confira a nota mínima de \(subjects.joined(separator: ", ")) nos pesos deste curso.", Theme.navyGradient)
         case .noCutoff:
-            (.thinking, "Sem nota de corte",
-             "Não há nota de corte de \(modalityName) em \(edition) para comparar.",
-             Theme.neutralGradient)
+            (.idea, "Sem nota de corte", "Não há nota de corte de \(modalityName) em \(edition) para comparar.", Theme.neutralGradient)
         case .noAverage:
-            (.thinking, "Sem pesos nesta edição",
-             "Os pesos de \(edition) não estão disponíveis, então não dá para calcular sua média.",
-             Theme.neutralGradient)
+            (.idea, complete ? "Sem pesos nesta edição" : "Faltam suas notas",
+             complete ? "Os pesos de \(edition) não estão disponíveis." : "Preencha as cinco notas do ENEM para comparar sua média.", Theme.neutralGradient)
         }
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(alignment: .top, spacing: Space.m) {
@@ -310,9 +440,11 @@ struct VerdictCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                MascotFace(size: 80, mood: look.mood, fill: .white.opacity(0.2))
+                MascotButton(pose: pose ?? look.pose, play: pose != nil)
+                    .frame(width: 104, height: 104)
+                    .background(Circle().fill(.white.opacity(0.16)))
+                    .id(pulse)
             }
-            .accessibilityElement(children: .combine)
             HStack(spacing: Space.s) {
                 figure(average, "Sua média")
                 figure(cutoff, "Corte \(edition)")

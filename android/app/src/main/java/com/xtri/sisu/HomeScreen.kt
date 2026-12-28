@@ -4,7 +4,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -39,15 +46,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -56,7 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private fun trendDeltaLabel(delta: Int): String = when {
@@ -80,6 +88,7 @@ fun HomeScreen(scores: Scores, onSimulate: () -> Unit, onOpen: (Int) -> Unit) {
     var list by rememberSaveable { mutableStateOf(OfficialList.Chosen) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val uri = LocalUriHandler.current
+    val fx = LocalEffects.current
 
     LaunchedEffect(attempt) {
         if (stats != null) return@LaunchedEffect
@@ -91,8 +100,16 @@ fun HomeScreen(scores: Scores, onSimulate: () -> Unit, onOpen: (Int) -> Unit) {
 
     Screen(bottom = { PrimaryButton(if (scores.complete) "Simular com minhas notas" else "Simular minha nota", onClick = onSimulate) }) {
         ScreenColumn(spacing = Space.l) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Passei no SISU", style = Type.screenTitle, color = Palette.navy, modifier = Modifier.weight(1f))
+                SoundControls()
+                InboxBell()
+                AwardsButton()
+            }
             val trending = stats?.trending?.takeIf { it.courses.size >= 3 }
             Hero(trending, grown)
+            AwardsButton(showcase = true)
+            PersonalHome(scores, onOpen, onSimulate)
             if (trending != null) {
                 trending.approval?.let { PassRate(it, trending.days, trending.verdicts, grown) }
                 if (trending.courses.size > 3) AlsoTrending(trending.courses.drop(3))
@@ -128,7 +145,7 @@ fun HomeScreen(scores: Scores, onSimulate: () -> Unit, onOpen: (Int) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
-                    .clickable(role = Role.Button) { uri.openUri(Api.PRIVACY_POLICY) }
+                    .clickable(role = Role.Button) { fx.play(Cue.Tap); uri.openUri(Api.PRIVACY_POLICY) }
                     .padding(top = Space.m),
             )
         }
@@ -280,32 +297,28 @@ private fun Hero(trending: DashboardStats.Trending?, grown: Float) {
             .background(Brush.linearGradient(listOf(Palette.navySoft, Palette.navy)), shape),
     ) {
         if (trending != null) {
-            Column(Modifier.padding(Space.xl), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.l)) {
-                Column(
-                    Modifier.semantics(mergeDescendants = true) { heading() },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Space.xs),
-                ) {
-                    Text(
-                        if (trending.hasComparison) "EM ALTA · ${trending.days} DIAS VS. ${trending.comparisonDays} ANTERIORES"
-                        else "EM ALTA · ÚLTIMOS ${trending.days} DIAS",
-                        style = Type.caption.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White.copy(alpha = 0.75f),
-                    )
-                    Text("O que a galera está simulando", style = Type.display, color = Color.White, textAlign = TextAlign.Center)
+            var details by rememberSaveable { mutableStateOf(false) }
+            val fx = LocalEffects.current
+            Column(Modifier.padding(horizontal = Space.l).padding(top = Space.l, bottom = Space.xs),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                Text("O que a galera está simulando", style = Type.display, color = Color.White,
+                    textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+                Text("${Format.grouped(trending.students)} alunos · ${Format.grouped(trending.simulations)} simulações",
+                    color = Palette.medals[0], style = Type.subheadline, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Podium(trending, grown)
+                HorizontalDivider(color = Color.White.copy(alpha = .22f))
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
+                    fx.play(Cue.Tap); details = !details
+                }.semantics { stateDescription = if (details) "Expandido" else "Recolhido" },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(if (trending.days == 1) "Último dia" else "Últimos ${trending.days} dias", style = Type.footnote,
+                        color = Color.White.copy(alpha = .87f), modifier = Modifier.weight(1f))
+                    Text("Como funciona", style = Type.footnote, fontWeight = FontWeight.Bold, color = Color.White)
+                    Icon(if (details) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PodiumColumn(2, trending.courses[1], 72.dp, grown)
-                    PodiumColumn(1, trending.courses[0], 104.dp, grown)
-                    PodiumColumn(3, trending.courses[2], 48.dp, grown)
-                }
-                Text(
-                    "${Format.grouped(trending.students)} alunos fizeram ${Format.grouped(trending.simulations)} simulações. A porcentagem é a parte deles que simulou cada curso." +
-                        (if (trending.hasComparison) " A ordem usa a variação contra os ${trending.comparisonDays} dias anteriores." else ""),
-                    style = Type.caption,
-                    color = Color.White.copy(alpha = 0.8f),
-                    textAlign = TextAlign.Center,
-                )
+                if (details) Text("A porcentagem mostra quantos dos alunos simularam cada curso. Cada aluno pode simular mais de um curso." +
+                    (if (trending.hasComparison) " A ordem segue a variação no número de alunos em relação aos ${trending.comparisonDays} dias anteriores. As setas mostram essa diferença em alunos, não em pontos percentuais." else ""),
+                    style = Type.footnote, color = Color.White, modifier = Modifier.padding(bottom = Space.m))
             }
         } else {
             Row(Modifier.padding(start = Space.xl, end = Space.xl, top = Space.xl), verticalAlignment = Alignment.Bottom) {
@@ -324,51 +337,92 @@ private fun Hero(trending: DashboardStats.Trending?, grown: Float) {
     }
 }
 
-/** The celebrating mascot on the navy card, with a soft light behind its dark cap. */
+/** Play a single wink on arrival or tap. Compose honors the system animation scale.
+ * Reading the frame in Canvas only redraws the mascot, never the leaderboard. */
 @Composable
 private fun HeroMascot(modifier: Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().blur(22.dp).background(Color.White.copy(alpha = 0.35f), CircleShape))
-        Image(painterResource(R.drawable.mascot_happy), contentDescription = null, contentScale = ContentScale.Fit)
+    val fx = LocalEffects.current
+    val sheet = ImageBitmap.imageResource(R.drawable.mascot_wink)
+    val side = sheet.width / 6
+    val frame = remember { Animatable(0f) }
+    var replay by remember { mutableStateOf(0) }
+    var greeted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(replay) {
+        if (greeted && replay == 0) return@LaunchedEffect
+        greeted = true
+        frame.snapTo(0f)
+        frame.animateTo(24f, tween(1000, easing = LinearEasing))
+    }
+    Box(
+        modifier.aspectRatio(1f).clip(RoundedCornerShape(26.dp)).clickable(
+            role = Role.Button,
+            onClickLabel = "Repetir piscadinha",
+        ) { fx.play(Cue.Hello); replay++ }.semantics { contentDescription = "Mascote do SISU" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
+                    radius = size.minDimension / 2,
+                ),
+            )
+            val index = frame.value.toInt().coerceIn(0, 23)
+            drawImage(
+                image = sheet,
+                srcOffset = IntOffset(index % 6 * side, index / 6 * side),
+                srcSize = IntSize(side, side),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                filterQuality = FilterQuality.Low,
+            )
+        }
     }
 }
 
-/** One step of the podium; the mascot celebrates on the first. */
+/** Use the same three equal cells for each row. Long names never push a step out of line. */
+private val podiumOrder = listOf(2, 1, 3)
+
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.PodiumColumn(rank: Int, course: DashboardStats.Trending.Course, height: Dp, grown: Float) {
-    Column(
-        Modifier.weight(1f).semantics(mergeDescendants = true) {
-            contentDescription = "${rank}º lugar: ${course.name}, simulado por ${Format.percent(course.share)} dos alunos" +
-                (course.delta?.let { ", ${trendDeltaAccessibility(it)}" } ?: "")
-        },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (rank == 1) HeroMascot(Modifier.height(84.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(6.dp + (height - 6.dp) * grown)
-                .background(
-                    if (rank == 1) Palette.medals[0] else Color.White.copy(alpha = if (rank == 2) 0.30f else 0.18f),
-                    RoundedCornerShape(topStart = Radius.control, topEnd = Radius.control),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (grown > 0.5f) Text("$rank", style = Type.figure, color = if (rank == 1) Palette.ink else Color.White)
+private fun Podium(trending: DashboardStats.Trending, grown: Float) {
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        for (rank in podiumOrder) {
+            val course = trending.courses[rank - 1]
+            val height = when (rank) { 1 -> 82.dp; 2 -> 58.dp; else -> 40.dp }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (rank == 1) HeroMascot(Modifier.widthIn(max = 84.dp).fillMaxWidth())
+                Box(Modifier.fillMaxWidth().height(6.dp + (height - 6.dp) * grown)
+                    .background(
+                        if (rank == 1) Palette.medals[0] else Color.White.copy(alpha = if (rank == 2) 0.30f else 0.18f),
+                        RoundedCornerShape(topStart = Radius.control, topEnd = Radius.control),
+                    ).clearAndSetSemantics {
+                        contentDescription = "${rank}º lugar: ${course.name}, simulado por ${Format.percent(course.share)} dos alunos" +
+                            (course.delta?.let { ", ${trendDeltaAccessibility(it)}" } ?: "")
+                    }, contentAlignment = Alignment.Center) {
+                    if (grown > 0.5f) Text("$rank", style = Type.figure, color = if (rank == 1) Palette.ink else Color.White)
+                }
+            }
         }
-        Text(Format.percent(course.share), style = Type.headline.copy(fontWeight = FontWeight.Black), color = Color.White, modifier = Modifier.padding(top = Space.s))
-        course.delta?.let {
-            Text(trendDeltaLabel(it), style = Type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = 0.85f))
+    }
+    Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        for (rank in podiumOrder) {
+            Text(trending.courses[rank - 1].name, modifier = Modifier.weight(1f),
+                style = Type.footnote.copy(fontWeight = FontWeight.Bold, hyphens = Hyphens.Auto),
+                color = Color.White, textAlign = TextAlign.Center)
         }
-        Text(
-            course.name,
-            style = Type.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+    }
+    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+        for (rank in podiumOrder) {
+            val course = trending.courses[rank - 1]
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(Format.percent(course.share), style = Type.figure,
+                    color = if (rank == 1) Palette.medals[0] else Color.White)
+                course.delta?.let {
+                    Text(trendDeltaLabel(it), style = Type.caption.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White.copy(alpha = 0.85f))
+                }
+            }
+        }
     }
 }
 
@@ -390,10 +444,10 @@ private fun PassRate(rate: Double, days: Int, verdicts: Int?, grown: Float) {
             Text(Format.percent(rate), style = Type.headline.copy(fontWeight = FontWeight.Black), color = Palette.ink)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text("Probabilidade de aprovação", style = Type.headline, color = Palette.ink)
+            Text("Simulações que atingiram o corte", style = Type.headline, color = Palette.ink)
             Text(
-                verdicts?.let { "Com base em ${Format.grouped(it)} resultados com veredito nos últimos $days dias." }
-                    ?: "Com base nos resultados com veredito dos últimos $days dias.",
+                verdicts?.let { "Com base em ${Format.grouped(it)} comparações nos últimos $days dias." }
+                    ?: "Com base nas comparações dos últimos $days dias.",
                 style = Type.subheadline,
                 color = Palette.inkSoft,
             )
@@ -430,6 +484,7 @@ private fun AlsoTrending(courses: List<DashboardStats.Trending.Course>) {
 /** On the home: the general SISU alerts, off until the student turns them on. */
 @Composable
 fun GeneralAlertsCard(modifier: Modifier = Modifier) {
+    val fx = LocalEffects.current
     val withNotifications = rememberWithNotifications()
     Column(modifier.card(), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -437,7 +492,7 @@ fun GeneralAlertsCard(modifier: Modifier = Modifier) {
             Text("Avisos do SISU", style = Type.headline, color = Palette.ink, modifier = Modifier.weight(1f))
             Switch(
                 checked = Push.general,
-                onCheckedChange = { on -> if (on) withNotifications { Push.updateGeneral(true) } else Push.updateGeneral(false) },
+                onCheckedChange = { on -> fx.play(Cue.Select); if (on) withNotifications { Push.updateGeneral(true) } else Push.updateGeneral(false) },
                 colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent, checkedThumbColor = Color.White),
             )
         }

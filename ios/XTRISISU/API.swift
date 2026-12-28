@@ -333,14 +333,14 @@ struct CourseInfo: Decodable {
     let schedule: String?
 }
 
-struct WeightSet: Decodable {
+struct WeightSet: Codable {
     let year: Int
     let semester: Int?
     let pesos: SubjectValues
     let minimos: SubjectValues?
 }
 
-struct SubjectValues: Decodable {
+struct SubjectValues: Codable {
     let redacao, linguagens, humanas, natureza, matematica: Double?
     let enem: Double?
 
@@ -372,10 +372,17 @@ struct Modality: Decodable, Identifiable {
     /// The stored cut score, or nil when it is zero: the database uses 0 for "no data".
     var cut: Double? { cutScore.flatMap { $0 > 0 ? $0 : nil } }
 
+    var partials: [PartialScore] {
+        let own = (partialScores ?? []).filter { $0.score > 0 }
+        let series = own.isEmpty ? (reference?.partialScores ?? []).filter { $0.score > 0 } : own
+        return series.sorted { $0.dayNumber < $1.dayNumber }
+    }
+
     var effectiveCut: Double? {
+        if reference?.referenceType == .partial, let latest = partials.last { return latest.score }
         if let cut { return cut }
-        if let fromReference = reference?.effectiveCutoff { return fromReference }
-        return partialScores?.filter { $0.score > 0 }.max { $0.dayNumber < $1.dayNumber }?.score
+        if let value = reference?.cutoff, value > 0 { return value }
+        return partials.last?.score
     }
 
     static let shortNames: [Int: String] = [

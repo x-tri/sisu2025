@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavType
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -35,6 +36,7 @@ class SisuApp : Application() {
     override fun onCreate() {
         super.onCreate()
         scores = Scores(this)
+        Inbox.init(this)
         Push.init(this)
     }
 }
@@ -44,9 +46,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        openFrom(intent)
+        if (savedInstanceState == null) openFrom(intent)
         val scores = (application as SisuApp).scores
-        setContent { SisuTheme { App(scores) } }
+        setContent {
+            val view = androidx.compose.ui.platform.LocalView.current
+            val shelf = remember { CourseShelf(application) }
+            val effects = remember(view) { Effects(view) }
+            LifecycleResumeEffect(effects) {
+                effects.resume()
+                onPauseOrDispose { effects.pause() }
+            }
+            androidx.compose.runtime.DisposableEffect(effects) { onDispose { effects.release() } }
+            androidx.compose.runtime.CompositionLocalProvider(LocalEffects provides effects, LocalShelf provides shelf) { SisuTheme { App(scores) } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -57,30 +69,48 @@ class MainActivity : ComponentActivity() {
     /** A tapped notification about a course carries its code (FCM data is always text). */
     private fun openFrom(intent: Intent?) {
         val code = intent?.extras?.let { it.getString(Push.EXTRA_COURSE) ?: it.getInt(Push.EXTRA_COURSE, 0).toString() }
-        code?.toIntOrNull()?.takeIf { it > 0 }?.let { Push.opened = it }
+        // Notification extras may come from other apps. Never persist arbitrary text as an official SISU notice.
+        val event = intent?.getStringExtra("event_id")
+        val known = Inbox.items.firstOrNull { it.id == event }
+        val targets = AlertTarget.parse(intent?.getStringExtra("targets"), code?.toIntOrNull())
+        when {
+            known != null -> Inbox.show(known, direct = true)
+            targets.size == 1 -> Inbox.go(targets.first())
+            event != null -> {
+                Inbox.presenting = true
+                if (targets.size > 1) Inbox.selected = Bulletin("group", "Cursos atualizados", "Escolha o curso que deseja consultar.", Topic.Course, targets = targets)
+            }
+        }
+        intent?.removeExtra("targets")
+        intent?.removeExtra("event_id")
         intent?.removeExtra(Push.EXTRA_COURSE)
     }
 }
 
 @Composable
 private fun App(scores: Scores) {
+    val shelf = LocalShelf.current
     val nav = rememberNavController()
     val back: () -> Unit = { nav.popBackStack() }
 
     // Permission or token may have changed while the app was away (Settings, a restore).
     LifecycleResumeEffect(Unit) {
+        Push.foreground = true
         Push.register()
-        onPauseOrDispose {}
+        Inbox.start(shelf.data.awards)
+        Inbox.refresh()
+        onPauseOrDispose { Push.foreground = false; Inbox.banner = null }
     }
     // A tapped notification about a course opens its result over the home.
     val opened = Push.opened
     LaunchedEffect(opened) {
         if (opened != null) {
-            nav.navigate("result/$opened") { popUpTo("home") }
+            nav.navigate("result/${opened.id}?mode=${opened.mode ?: 0}&edition=${opened.edition ?: 0}") { popUpTo("home") }
             Push.opened = null
         }
     }
 
+    androidx.compose.foundation.layout.Box {
     NavHost(nav, startDestination = "home") {
         composable("home") {
             HomeScreen(scores, onSimulate = { nav.navigate("scores") }, onOpen = { nav.navigate("result/$it") })
@@ -88,9 +118,24 @@ private fun App(scores: Scores) {
         composable("scores") { ScoresStep(scores, onBack = back, onNext = { nav.navigate("state") }) }
         composable("state") { StateStep(scores, onBack = back, onNext = { nav.navigate("course") }) }
         composable("course") { CourseStep(scores, onBack = back, onOpen = { nav.navigate("result/$it") }) }
-        composable("result/{code}", arguments = listOf(navArgument("code") { type = NavType.IntType })) { entry ->
-            ResultScreen(entry.arguments?.getInt("code") ?: 0, scores, onBack = back)
+        composable("result/{code}?mode={mode}&edition={edition}", arguments = listOf(
+            navArgument("code") { type = NavType.IntType },
+            navArgument("mode") { type = NavType.IntType; defaultValue = 0 },
+            navArgument("edition") { type = NavType.IntType; defaultValue = 0 },
+        )) { entry ->
+            ResultScreen(entry.arguments?.getInt("code") ?: 0, scores, onBack = back,
+                alertMode = entry.arguments?.getInt("mode")?.takeIf { it > 0 },
+                alertEdition = entry.arguments?.getInt("edition")?.takeIf { it > 0 }, onAnother = {
+                val step = when {
+                    !scores.complete -> "scores"
+                    scores.state.isEmpty() -> "state"
+                    else -> "course"
+                }
+                if (!nav.popBackStack(step, false)) nav.navigate(step) { popUpTo("home") }
+            })
         }
+    }
+    InboxHost(editing = nav.currentBackStackEntryAsState().value?.destination?.route == "scores")
     }
 }
 

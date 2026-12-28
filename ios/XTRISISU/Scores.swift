@@ -41,6 +41,14 @@ final class Scores {
 
     static func isValid(_ score: Double) -> Bool { score.isFinite && score >= 0 && score <= 1000 }
 
+    /// Keep the text editable while disallowing a stale comparison behind an invalid draft.
+    static func input(_ text: String) -> Double? {
+        let normalized = text.replacingOccurrences(of: ",", with: ".")
+        guard normalized.allSatisfy({ $0 == "." || ($0.isASCII && $0.isNumber) }),
+              let value = Double(normalized), isValid(value) else { return nil }
+        return value
+    }
+
     /// Mirrors calculateWeightedScore in web/lib/score-core.ts: no average unless every
     /// weight is known and their sum is positive, so we never invent equal weights.
     static func weightedAverage(_ scores: [Double], weights: [Double?]) -> Double? {
@@ -68,8 +76,7 @@ final class Scores {
         return issues
     }
 
-    /// Averages, cutoffs and differences are compared at the two decimals the app shows,
-    /// so a result never says "+0,00" above or "faltaram 0,00" below.
+    /// The verdict still compares hundredths, independently of how the UI formats a score.
     static func rounded2(_ value: Double) -> Double { (value * 100).rounded() / 100 }
 
     static func selfCheck() {
@@ -106,5 +113,11 @@ enum Verdict: Equatable {
 }
 
 extension Double {
-    var score: String { formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pt_BR"))) }
+    /// Truncate only for presentation; never use this string for comparisons.
+    var score: String {
+        formatted(.number.grouping(.never).rounded(rule: .towardZero)
+            .precision(.fractionLength(1)).locale(Locale(identifier: "pt_BR")))
+    }
+
+    var gapLabel: String { self > 0 && self < 0.1 ? "menos de 0,1" : score }
 }

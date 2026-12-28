@@ -51,6 +51,7 @@ enum Theme {
     static let redEdge = adaptive(0xb81c1c, 0xff8a8a)
     static let redDeep = Color(red: 0.48, green: 0.07, blue: 0.09)
     /// Verdict cards keep white text, so their gradients stay dark in both schemes.
+    static let navyGradient = [navySoft, navy]
     static let greenGradient = [Color(red: 0.20, green: 0.48, blue: 0), greenDeep]
     static let redGradient = [Color(red: 0.72, green: 0.11, blue: 0.11), redDeep]
     static let neutralGradient = [Color(white: 0.36), Color(white: 0.22)]
@@ -95,6 +96,8 @@ extension Font {
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.control)
         configuration.label
@@ -102,7 +105,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(enabled ? Theme.navy : Theme.inkSoft)
             .frame(maxWidth: .infinity, minHeight: 52)
             .background(shape.fill(enabled ? Theme.accent : Theme.track))
-            .offset(y: configuration.isPressed ? 4 : 0)
+            .offset(y: !reduced && configuration.isPressed ? 4 : 0)
+            .opacity(reduced && configuration.isPressed ? 0.7 : 1)
             .background(shape.fill(enabled ? Theme.accentDeep : Theme.line).offset(y: 4))
             .padding(.bottom, 4)
             .animation(Motion.press, value: configuration.isPressed)
@@ -123,9 +127,10 @@ struct SoftButtonStyle: ButtonStyle {
 
 /// A whole card that opens something: it gives a little under the finger.
 struct RowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .scaleEffect(!reduced && configuration.isPressed ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.7 : 1)
             .animation(Motion.press, value: configuration.isPressed)
     }
@@ -236,13 +241,18 @@ struct ChipPicker<Value: Hashable>: View {
     let label: String
     let options: [(value: Value, title: String)]
     @Binding var selection: Value
+    var reactsWithMascot = false
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: Space.s) {
                 ForEach(options, id: \.value) { option in
                     let selected = option.value == selection
-                    Button { selection = option.value } label: {
+                    Button {
+                        guard !selected else { return }
+                        selection = option.value
+                        if !reactsWithMascot { Feedback.shared.play(.select) }
+                    } label: {
                         Text(option.title)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(selected ? .white : Theme.ink)
@@ -258,7 +268,6 @@ struct ChipPicker<Value: Hashable>: View {
         .scrollIndicators(.hidden)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
-        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -266,11 +275,20 @@ struct ChipPicker<Value: Hashable>: View {
 struct MascotSays: View {
     let text: String
     let mood: Mood
-    init(_ text: String, mood: Mood = .ok) { self.text = text; self.mood = mood }
+    var pose: MascotPose?
+    var play: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    init(_ text: String, mood: Mood = .ok, pose: MascotPose? = nil, play: Bool = true) {
+        self.text = text; self.mood = mood; self.pose = pose; self.play = play
+    }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: Space.s) {
-            MascotFace(size: 64, mood: mood)
+            if let pose {
+                MascotSprite(pose: pose, play: play).frame(width: 84, height: 84)
+            } else {
+                MascotFace(size: 64, mood: mood)
+            }
             Text(text)
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,7 +300,7 @@ struct MascotSays: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-        .animation(.snappy, value: text)
+        .animation(reduced ? nil : .snappy, value: text)
     }
 }
 
@@ -294,7 +312,7 @@ struct LoadFailed: View {
     var body: some View {
         VStack(spacing: Space.m) {
             MascotSays(text, mood: .thinking)
-            Button("Tentar de novo", action: retry).buttonStyle(SoftButtonStyle())
+            Button("Tentar de novo") { Feedback.shared.play(.press); retry() }.buttonStyle(SoftButtonStyle())
         }
     }
 }

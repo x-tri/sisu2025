@@ -163,10 +163,11 @@ fun Screen(
     bottom: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val fx = LocalEffects.current
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().imePadding()) {
         if (onBack != null) {
             Box(Modifier.fillMaxWidth().height(56.dp)) {
-                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                IconButton(onClick = { fx.play(Cue.Tap); onBack() }, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Palette.accent)
                 }
                 if (step != null) StepProgress(step, Modifier.align(Alignment.Center))
@@ -201,6 +202,7 @@ private fun StepProgress(step: Int, modifier: Modifier) {
 /** The one main action of a screen: a fill on a darker edge that it sinks into when pressed. */
 @Composable
 fun PrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val fx = LocalEffects.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(Radius.control)
@@ -212,7 +214,7 @@ fun PrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
             .padding(bottom = if (pressed) 0.dp else 4.dp)
             .offset(y = if (pressed) 2.dp else 0.dp)
             .background(if (enabled) Palette.accent else Palette.track, shape)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = { fx.play(Cue.Press); onClick() })
             .heightIn(min = 52.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -227,13 +229,14 @@ fun PrimaryButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 /** A supporting action, such as trying again or showing more. */
 @Composable
 fun SoftButton(text: String, modifier: Modifier = Modifier, icon: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
+    val fx = LocalEffects.current
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(Radius.control))
             .background(Palette.accentSoft)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = { fx.play(Cue.Press); onClick() })
             .padding(horizontal = Space.m, vertical = Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -246,11 +249,12 @@ fun SoftButton(text: String, modifier: Modifier = Modifier, icon: @Composable ((
 /** A whole card that opens something: it gives a little under the finger. */
 @Composable
 fun Modifier.rowButton(onClick: () -> Unit): Modifier {
+    val fx = LocalEffects.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     return this
         .scale(if (pressed) 0.98f else 1f)
-        .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+        .clickable(interaction, indication = null, role = Role.Button, onClick = { fx.play(Cue.Press); onClick() })
 }
 
 // MARK: Pieces
@@ -298,6 +302,7 @@ fun Tags(texts: List<String?>, modifier: Modifier = Modifier) {
 /** A row of chips where one is chosen; it scrolls sideways when they do not fit. */
 @Composable
 fun <T> ChipPicker(label: String, options: List<Pair<T, String>>, selection: T, onSelect: (T) -> Unit) {
+    val fx = LocalEffects.current
     LazyRow(
         Modifier.semantics { contentDescription = label },
         horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -309,7 +314,7 @@ fun <T> ChipPicker(label: String, options: List<Pair<T, String>>, selection: T, 
                     .heightIn(min = 44.dp)
                     .clip(CircleShape)
                     .background(if (selected) Palette.navy else Palette.track)
-                    .clickable(role = Role.Tab) { onSelect(value) }
+                    .clickable(role = Role.Tab) { fx.play(Cue.Select); onSelect(value) }
                     .semantics { this.selected = selected }
                     .padding(horizontal = Space.l),
                 contentAlignment = Alignment.Center,
@@ -331,13 +336,13 @@ enum class Mood(@DrawableRes val image: Int) {
 
 /** The mascot asks each question and reacts to the answers, in a speech bubble. */
 @Composable
-fun MascotSays(text: String, mood: Mood = Mood.Ok) {
+fun MascotSays(text: String, mood: Mood = Mood.Ok, pose: Pose? = null, gaze: Int = 2) {
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        MascotFace(64.dp, mood)
+        if (pose == null) MascotFace(64.dp, mood) else Reaction(pose, Modifier.size(72.dp), gaze)
         Text(
             text,
             style = Type.headline,

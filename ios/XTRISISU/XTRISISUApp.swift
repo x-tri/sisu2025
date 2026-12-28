@@ -3,7 +3,7 @@ import SwiftUI
 /// From the home dashboard, the simulator is three questions and an answer: scores, state, course, result.
 enum Step: Hashable {
     case scores, state, course
-    case result(code: Int)
+    case result(code: Int, alert: UUID? = nil)
 }
 
 @main
@@ -11,6 +11,7 @@ struct XTRISISUApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
     @State private var scores = Scores()
+    @State private var shelf = CourseShelf()
     @State private var push = Push.shared
     @State private var path: [Step] = XTRISISUApp.initialPath
 
@@ -48,20 +49,32 @@ struct XTRISISUApp: App {
                         case .scores: ScoresStep()
                         case .state: StateStep()
                         case .course: CourseStep()
-                        case .result(let code): ResultView(code: code, path: $path)
+                        case .result(let code, let alert): ResultView(code: code, path: $path, alert: alert)
                         }
                     }
             }
+            .modifier(InboxHost(onHome: path.isEmpty, editing: path.last == .scores))
             .environment(scores)
+            .environment(shelf)
+            .onChange(of: path) { previous, next in
+                if next.count < previous.count { Feedback.shared.play(.tap); return }
+                guard next != previous, let step = next.last else { return }
+                switch step {
+                case .scores, .state, .course: Feedback.shared.play(.press)
+                case .result(_, nil): Feedback.shared.play(.select)
+                case .result: break
+                }
+            }
             // Permission or token may have changed while the app was away (Settings, a restore).
             .onChange(of: phase, initial: true) { _, phase in
+                Feedback.shared.setActive(phase == .active)
                 if phase == .active { Task { await push.refresh() } }
             }
             // A tapped notification about a course opens its result over the home.
             // initial: true also handles a cold start from a notification, before the view appeared.
             .onChange(of: push.opened, initial: true) { _, code in
                 guard let code else { return }
-                path = [.result(code: code)]
+                path = [.result(code: code, alert: UUID())]
                 push.opened = nil
             }
             .fontDesign(.rounded)
@@ -73,16 +86,26 @@ struct XTRISISUApp: App {
 struct ScoresStep: View {
     @Environment(Scores.self) private var scores
     @FocusState private var focus: Int?
+    @State private var celebrate = false
+    @State private var wasComplete = false
     private static let icons = ["pencil.line", "text.bubble.fill", "globe.americas.fill", "leaf.fill", "function"]
-    private static let brazil = Locale(identifier: "pt_BR")
+    @State private var drafts: [Int: String] = [:]
+
+    private func field(_ index: Int) -> Binding<String> {
+        Binding(get: {
+            drafts[index] ?? (scores.filled[index] ? scores.values[index].score : "")
+        }, set: { text in
+            drafts[index] = text
+            let value = Scores.input(text)
+            scores.values[index] = value ?? 0
+            scores.filled[index] = value != nil
+        })
+    }
 
     var body: some View {
-        @Bindable var scores = scores
         ScrollView {
             VStack(alignment: .leading, spacing: Space.m) {
-                MascotSays(scores.complete
-                    ? "Anotado! Sua média simples é \((scores.values.reduce(0, +) / 5).score). Bora ver onde dá para passar?"
-                    : "Oi! Me conta: quais foram suas notas no ENEM?")
+
                 Text("Digite as cinco notas, de 0 a 1000. Use 0 se você faltou a uma prova. Elas ficam salvas só neste aparelho.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkSoft)
@@ -95,21 +118,10 @@ struct ScoresStep: View {
                             .background(Theme.track, in: .circle)
                             .accessibilityHidden(true)
                         Text(Scores.subjects[index]).font(.headline)
-                        // Zero shows as empty so the placeholder appears and typing needs no delete.
-                        TextField("0", value: Binding<Double?>(
-                            get: { scores.filled[index] ? scores.values[index] : nil },
-                            set: { value in
-                                guard let value else {
-                                    scores.values[index] = 0
-                                    scores.filled[index] = false
-                                    return
-                                }
-                                if Scores.isValid(value) {
-                                    scores.values[index] = value
-                                    scores.filled[index] = true
-                                }
-                            }
-                        ), format: .number.locale(Self.brazil))
+                        // A missing grade and a submitted zero are different.
+                        TextField("0", text: field(index))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .font(.figure)
@@ -122,16 +134,50 @@ struct ScoresStep: View {
                             .strokeBorder(Theme.accent, lineWidth: focus == index ? 2 : 0)
                     }
                     .onTapGesture { focus = index }  // the whole card is the tap target
+                    if let draft = drafts[index], !draft.isEmpty, !scores.filled[index] {
+                        Text("\(Scores.subjects[index]): informe uma nota de 0 a 1000.")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Theme.redEdge)
+                    }
                 }
             }
             .padding(Space.l)
         }
         .screen()
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            MascotSays(scores.complete && (focus == nil || celebrate || wasComplete)
+                ? "Média simples: \((scores.values.reduce(0, +) / 5).score). Vamos escolher o estado?"
+                : "Quais foram suas notas no ENEM?",
+                pose: celebrate || (scores.complete && focus == nil) ? .thumb : .gaze(focus ?? 2),
+                play: celebrate)
+                .padding(.horizontal, Space.l).background(Theme.background)
+        }
+        .onAppear { wasComplete = scores.complete }
+        .onChange(of: focus) { previous, current in
+            if current != nil { Feedback.shared.play(.tap) }
+            if let previous, scores.filled[previous] { drafts[previous] = nil }
+            celebrate = false
+        }
+        // Wait for the last digit instead of applauding the first digit in the fifth field.
+        .task(id: GradeInput(values: scores.values, filled: scores.filled)) { await checkCompletion() }
+        .onChange(of: scores.complete) { _, complete in
+            if !complete { wasComplete = false; celebrate = false }
+        }
         .bottomBar { NavigationLink("Continuar", value: Step.state).disabled(!scores.complete) }
         .step(1)
         // A keyboard left open comes back on top of the button when the student returns.
         .onDisappear { focus = nil }
+    }
+
+    private struct GradeInput: Equatable { let values: [Double]; let filled: [Bool] }
+
+    private func checkCompletion() async {
+        guard !wasComplete, scores.complete else { return }
+        do { try await Task.sleep(for: .milliseconds(430)) } catch { return }
+        guard !Task.isCancelled, !wasComplete, scores.complete else { return }
+        wasComplete = true
+        celebrate = true
+        Feedback.shared.play(.points)
     }
 }
 
@@ -161,7 +207,7 @@ struct StateStep: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s), count: columns), spacing: Space.s) {
                     ForEach(states, id: \.self) { uf in
                         let name = Self.names[uf] ?? uf
-                        Button { state = uf } label: {
+                        Button { if state != uf { state = uf; Feedback.shared.play(.select) } } label: {
                             VStack(spacing: 2) {
                                 Text(uf).font(.title3.weight(.bold))
                                 Text(name)
@@ -184,7 +230,6 @@ struct StateStep: View {
             .padding(Space.l)
         }
         .screen()
-        .sensoryFeedback(.selection, trigger: state)
         // The server lists only states that have courses; offline, every state is offered.
         .task { if states.isEmpty { states = (try? await API.states()) ?? Self.names.keys.sorted() } }
         .bottomBar { NavigationLink("Continuar", value: Step.course).disabled(state.isEmpty) }

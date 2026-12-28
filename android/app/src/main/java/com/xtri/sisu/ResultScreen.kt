@@ -1,5 +1,11 @@
 package com.xtri.sisu
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.key
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun ResultScreen(code: Int, scores: Scores, onBack: () -> Unit) {
+fun ResultScreen(code: Int, scores: Scores, onBack: () -> Unit, alertMode: Int?, alertEdition: Int?, onAnother: () -> Unit) {
+    val shelf = LocalShelf.current
     var detail by remember { mutableStateOf<CourseDetail?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
@@ -54,30 +61,45 @@ fun ResultScreen(code: Int, scores: Scores, onBack: () -> Unit) {
         runCatching { Api.course(code) }
             .onSuccess { loaded ->
                 detail = loaded
-                editionId = loaded.cutScores.maxOfOrNull { it.id }
+                val saved = shelf.data.recent.firstOrNull { it.id == code }
+                editionId = loaded.cutScores.firstOrNull { it.id == (alertEdition ?: saved?.edition) }?.id ?: loaded.cutScores.maxOfOrNull { it.id }
                 Api.countSimulation(code)
             }
             .onFailure { failed = true }
     }
 
     val loaded = detail
-    Screen(onBack = onBack, bottom = if (loaded != null) ({ PrimaryButton("Simular outro curso", onClick = onBack) }) else null) {
+    Screen(onBack = onBack, bottom = if (loaded != null) ({ PrimaryButton("Simular outro curso", onClick = onAnother) }) else null) {
         when {
-            loaded != null -> Content(code, loaded, scores, editionId) { editionId = it }
+            loaded != null -> Content(code, loaded, scores, editionId, alertMode, alertEdition) { editionId = it }
             failed -> Column(Modifier.padding(Space.l)) {
                 LoadFailed("Ih, não consegui carregar este curso. Confere a internet e tenta de novo?") { attempt++ }
             }
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Reaction(Pose.Wait, Modifier.size(154.dp)) }
         }
     }
 }
 
 @Composable
-private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: Int?, onEdition: (Int?) -> Unit) {
+private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: Int?, alertMode: Int?, alertEdition: Int?, onEdition: (Int?) -> Unit) {
     val course = detail.course
     val editions = detail.cutScores.sortedByDescending { it.id }
     val selected = editions.firstOrNull { it.id == editionId }
-    val ampla = selected?.ampla
+    val shelf = LocalShelf.current
+    val fx = LocalEffects.current
+    val consulted = remember(detail) { System.currentTimeMillis() }
+    val previous = remember(code) { shelf.data.recent.firstOrNull { it.id == code } }
+    var preferred by remember { mutableStateOf(alertMode ?: previous?.selected) }
+    val modalities = selected?.modalities.orEmpty()
+    val modality = modalities.firstOrNull { it.modalityCode != null && it.modalityCode == preferred }
+        ?: selected?.ampla ?: modalities.firstOrNull { it.effectiveCut != null } ?: modalities.firstOrNull()
+    var pose by remember { mutableStateOf(Pose.Wait) }
+    var showHeart by remember(code, editionId, modality) { mutableStateOf(false) }
+    LaunchedEffect(showHeart) {
+        if (showHeart) { kotlinx.coroutines.delay(1750); showHeart = false }
+    }
+    var showPlan by remember { mutableStateOf(false) }
+    var comparing by remember { mutableStateOf(false) }
     // Weights change between editions, so a cut score is only compared with its own edition's.
     val weights = detail.weightsHistory?.firstOrNull {
         it.year == selected?.year && (it.semester ?: 1) == (selected?.semester ?: 1)
@@ -89,11 +111,41 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
     }
     val edition = selected?.let(label) ?: "–"
     val issues = average?.let { scores.belowMinimum(weights?.minimos, it) } ?: emptyList()
-    val verdict = Verdict.of(average, ampla?.cut, issues)
+    val cutoff = modality?.effectiveCut
+    val verdict = Verdict.of(average, cutoff, issues)
+    val item = remember(editionId, modality, consulted) {
+        selected?.let { Simulation.make(code, course, it, modality?.modalityCode, weights, consulted, previous) }
+    }
+    LaunchedEffect(item) {
+        if (item != null) {
+            pose = shelf.record(item, course.university, scores.complete, verdict)
+            fx.play(pose.cue)
+        } else pose = Pose.Idea
+    }
+    if (showPlan && item != null && weights != null && cutoff != null) {
+        PlannerView(item, scores, weights, cutoff) { showPlan = false }
+    }
+    if (comparing) ComparisonView(scores) { comparing = false }
 
     ScreenColumn(spacing = Space.l) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text(course.name, style = Type.screenTitle, color = Palette.ink, modifier = Modifier.semantics { heading() })
+            if (alertMode != null && (alertEdition != editionId || modality?.modalityCode != alertMode)) {
+                Text("Edição ou modalidade diferente do aviso. Confira a opção exibida abaixo.", style = Type.subheadline, color = Palette.accentEdge)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(course.name, style = Type.screenTitle, color = Palette.ink, modifier = Modifier.weight(1f).semantics { heading() })
+                if (item != null) {
+                    val favorite = code in shelf.data.favorites
+                    IconButton({
+                        shelf.toggle(code)
+                        showHeart = !favorite
+                        fx.play(if (favorite) Cue.Tap else Cue.Complete)
+                    }) {
+                        Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            if (favorite) "Remover dos favoritos" else "Salvar nos favoritos", tint = Palette.accentEdge)
+                    }
+                }
+            }
             Text(
                 listOfNotNull(course.university, course.campus, course.city?.let { "$it-${course.state.orEmpty()}" }).joinToString(" · "),
                 style = Type.subheadline,
@@ -102,9 +154,20 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
             Tags(listOf(course.schedule, course.degree), Modifier.padding(top = 2.dp))
         }
 
-        VerdictCard(verdict, edition, average?.let(Format::score) ?: "–", ampla?.cut?.let(Format::score) ?: "–")
-
-        FollowCourseButton(code)
+        val options = modalities.filter { it.modalityCode != null }.sortedBy { if (it.modalityCode == 41) -1 else it.modalityCode }
+        if (options.size > 1) {
+            Text("Modalidade de concorrência", style = Type.subheadline, color = Palette.inkSoft)
+            ChipPicker("Modalidade de concorrência", options.map { it.modalityCode to it.shortName }, modality?.modalityCode) { preferred = it }
+        }
+        key(editionId, modality?.modalityCode) {
+            VerdictCard(verdict, edition, average?.let(Format::score) ?: "–", cutoff?.let(Format::score) ?: "–",
+                modality?.shortName ?: "esta modalidade", scores.complete, if (showHeart) Pose.Love else pose)
+        }
+        if (modality != null) FootnoteText("${modality.kind} · $edition · ${modality.modalityName}")
+        if (pose == Pose.Bell) FootnoteText("O corte mudou desde a última consulta.")
+        if (average != null && cutoff != null && weights != null) SoftButton("Planejar meus pontos") { showPlan = true }
+        if (scores.complete && shelf.data.recent.size >= 2) SoftButton("Comparar opções") { comparing = true }
+        modality?.modalityCode?.let { FollowCourseButton(code, it, modality.shortName) }
 
         if (editions.size > 1) {
             ChipPicker("Edição do SISU", editions.map { it.id to label(it) }, editionId, onEdition)
@@ -117,7 +180,7 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
                     // Some courses store 0,01 as a placeholder for "no minimum".
                     val minimum = weights.minimos?.ordered?.get(i)?.takeIf { it >= 1 }?.let { " · mín. ${Format.plain(it)}" }.orEmpty()
                     val weight = weights.pesos.ordered[i]?.let(Format::plain) ?: "–"
-                    LabeledRow(subject, "${Format.plain(scores.values[i])} × peso $weight$minimum")
+                    LabeledRow(subject, "${if (scores.filled[i]) Format.score(scores.values[i]) else "–"} × peso $weight$minimum")
                     if (i < 4) HorizontalDivider(color = Palette.track)
                 }
                 weights.minimos?.enem?.takeIf { it >= 1 }?.let {
@@ -127,7 +190,6 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
             }
         }
 
-        val modalities = selected?.modalities.orEmpty()
         if (modalities.isNotEmpty()) {
             Text("Todas as modalidades em $edition", style = Type.headline, color = Palette.ink, modifier = Modifier.padding(top = Space.s))
             Column(Modifier.card(0.dp).padding(horizontal = Space.l)) {
@@ -141,21 +203,17 @@ private fun Content(code: Int, detail: CourseDetail, scores: Scores, editionId: 
                             }
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            Text(modality.cut?.let(Format::score) ?: "–", style = Type.headline.copy(fontFeatureSettings = "tnum"), color = Palette.ink)
+                            Text(modality.effectiveCut?.let(Format::score) ?: "–", style = Type.headline.copy(fontFeatureSettings = "tnum"), color = Palette.ink)
                             // Under a minimum the student is out of every modality, so no green badge.
-                            val cut = modality.cut
-                            if (average != null && cut != null && issues.isEmpty()) DifferenceBadge(average - cut)
+                            val cut = modality.effectiveCut
+                            if (average != null && cut != null && issues.isEmpty()) DifferenceBadge(Scores.difference(average, cut))
                         }
                     }
                 }
             }
         }
 
-        val partials = ampla?.partialScores?.filter { it.score > 0 }.orEmpty()
-        if (partials.size > 1) {
-            Text("Parciais da ampla concorrência", style = Type.headline, color = Palette.ink, modifier = Modifier.padding(top = Space.s))
-            PartialsChart(partials, Modifier.card())
-        }
+        if (modality != null) key(editionId, preferred) { CutHistory(modality, average) }
 
         FootnoteText(
             "A nota de corte muda a cada edição: este resultado é uma simulação, não uma garantia de vaga. " +
@@ -174,22 +232,23 @@ private fun LabeledRow(label: String, value: String) {
 
 /** The answer the student came for, in one glance: the verdict and the two numbers behind it. */
 @Composable
-fun VerdictCard(verdict: Verdict, edition: String, average: String, cutoff: String) {
+fun VerdictCard(verdict: Verdict, edition: String, average: String, cutoff: String, modality: String, complete: Boolean, pose: Pose) {
     data class Look(val mood: Mood, val title: String, val text: String, val colors: List<Color>)
     val gray = listOf(Color(0xFF525252), Palette.ink)
     val look = when (verdict) {
-        is Verdict.Above -> Look(Mood.Happy, "Você passaria!",
-            "Sua média ficou ${Format.score(verdict.points)} acima do corte da ampla concorrência de $edition.",
+        is Verdict.Above -> if (verdict.points == 0.0) Look(Mood.Ok, "Na nota de corte", "Sua média igualou o corte de $modality em $edition.", gray)
+        else Look(Mood.Happy, "Acima do corte!",
+            "Sua média ficou ${Format.gap(verdict.points)} acima do corte de $modality em $edition.",
             listOf(Palette.greenEdge, Palette.greenDeep))
-        is Verdict.Below -> Look(Mood.Sad, "Ainda não deu",
-            "Faltaram ${Format.score(verdict.points)} pontos para o corte da ampla concorrência de $edition. Bora simular outro curso?",
-            listOf(Palette.redEdge, Palette.redDeep))
+        is Verdict.Below -> Look(Mood.Sad, if (verdict.points <= 1) "Por pouco!" else "Abaixo do corte",
+            "Sua média ficou ${Format.gap(verdict.points)} abaixo do corte de $modality em $edition.",
+            listOf(Palette.navySoft, Palette.navy))
         is Verdict.BelowMinimum -> Look(Mood.Sad, "Abaixo da nota mínima",
             "Este curso exige uma nota mínima que você não atingiu em: ${verdict.subjects.joinToString(", ")}.",
-            listOf(Palette.redEdge, Palette.redDeep))
+            listOf(Palette.navySoft, Palette.navy))
         Verdict.NoCutoff -> Look(Mood.Thinking, "Sem nota de corte",
-            "Não há nota de corte da ampla concorrência em $edition para comparar.", gray)
-        Verdict.NoAverage -> Look(Mood.Thinking, "Sem pesos nesta edição",
+            "Não há nota de corte de $modality em $edition para comparar.", gray)
+        Verdict.NoAverage -> if (!complete) Look(Mood.Thinking, "Faltam suas notas", "Preencha as cinco notas do ENEM para comparar sua média.", gray) else Look(Mood.Thinking, "Sem pesos nesta edição",
             "Os pesos de $edition não estão disponíveis, então não dá para calcular sua média.", gray)
     }
     Column(
@@ -204,7 +263,7 @@ fun VerdictCard(verdict: Verdict, edition: String, average: String, cutoff: Stri
                 Text(look.title, style = Type.display, color = Color.White)
                 Text(look.text, style = Type.subheadline, color = Color.White)
             }
-            MascotFace(80.dp, look.mood, Color.White.copy(alpha = 0.2f))
+            Reaction(pose, Modifier.size(84.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             Figure(average, "Sua média", Modifier.weight(1f))
@@ -228,57 +287,35 @@ private fun Figure(value: String, label: String, modifier: Modifier) {
     }
 }
 
-/** The daily partial cut scores, as a line with each value over its point. */
-@Composable
-private fun PartialsChart(partials: List<PartialScore>, modifier: Modifier) {
-    val measurer = rememberTextMeasurer()
-    val description = partials.joinToString("; ") { "Dia ${it.day}: ${Format.score(it.score)}" }
-    Canvas(modifier.height(180.dp).semantics { contentDescription = "Parciais: $description" }) {
-        val min = partials.minOf { it.score }
-        val max = partials.maxOf { it.score }
-        val span = (max - min).takeIf { it > 0 } ?: 1.0
-        val side = 24.dp.toPx()
-        val top = 22.dp.toPx()
-        val bottom = size.height - 20.dp.toPx()
-        val step = (size.width - 2 * side) / (partials.size - 1)
-        val points = partials.mapIndexed { i, p ->
-            Offset(side + i * step, (bottom - (p.score - min) / span * (bottom - top)).toFloat())
-        }
-        for (i in 1 until points.size) {
-            drawLine(Palette.accent, points[i - 1], points[i], strokeWidth = 3.dp.toPx())
-        }
-        points.forEachIndexed { i, point ->
-            drawCircle(Palette.accent, 5.dp.toPx(), point)
-            drawCircle(Color.White, 5.dp.toPx(), point, style = Stroke(2.dp.toPx()))
-            val value = measurer.measure(Format.score(partials[i].score), Type.caption2.copy(fontWeight = FontWeight.Bold, color = Palette.ink))
-            drawText(value, topLeft = Offset(point.x - value.size.width / 2, point.y - value.size.height - 6.dp.toPx()))
-            val day = measurer.measure("Dia ${partials[i].day}", Type.caption2.copy(color = Palette.inkSoft, fontSize = 10.sp))
-            drawText(day, topLeft = Offset(point.x - day.size.width / 2, size.height - day.size.height))
-        }
-    }
-}
-
 /** On a result: get a push whenever this course's cut score changes. */
 @Composable
-fun FollowCourseButton(code: Int) {
+fun FollowCourseButton(code: Int, mode: Int, label: String) {
     val withNotifications = rememberWithNotifications()
-    val haptics = LocalHapticFeedback.current
+    val shelf = LocalShelf.current
+    val fx = LocalEffects.current
     var full by remember { mutableStateOf(false) }
-    val following = Push.isFollowing(code)
+    val following = Push.isFollowing(code) && Push.mode(code) == mode
+    val switching = Push.isFollowing(code) && !following
+    if (!following && mode != 41 && !Inbox.supportsModes) {
+        Text("Aguardando conexão com o serviço de modalidades.", style = Type.footnote, color = Palette.inkSoft)
+        return
+    }
     SoftButton(
-        if (following) "Acompanhando este curso" else "Avisar quando o corte mudar",
+        if (following) "Parar de acompanhar" else if (switching) "Trocar modalidade do aviso" else "Avisar quando o corte mudar",
         icon = {
             Icon(if (following) Icons.Filled.Notifications else Icons.Outlined.Notifications, contentDescription = null, tint = Palette.accentEdge)
         },
     ) {
         if (following) {
-            Push.toggle(code)
+            Push.toggle(code, mode)
         } else {
             withNotifications {
-                if (Push.toggle(code)) haptics.performHapticFeedback(HapticFeedbackType.Confirm) else full = true
+                if (Push.toggle(code, mode)) { shelf.unlock(Award.Follow); fx.play(Cue.Bell) } else full = true
             }
         }
     }
+    Text("$label · Uma modalidade por curso na edição ativa. Ao ativar, você compartilha os códigos do curso e da modalidade com a XTRI, sem enviar suas notas.",
+        style = Type.footnote, color = Palette.inkSoft)
     if (full) {
         AlertDialog(
             onDismissRequest = { full = false },

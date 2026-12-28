@@ -41,6 +41,8 @@ object Api {
         explicitNulls = false
     }
 
+    suspend fun inbox() = json.decodeFromString<Feed>(fetch("push/inbox"))
+
     private suspend fun fetch(path: String, query: List<Pair<String, String>> = emptyList()): String =
         withContext(Dispatchers.IO) {
             val q = if (query.isEmpty()) "" else "?" + query.joinToString("&") { (k, v) ->
@@ -265,13 +267,40 @@ data class YearScores(val year: Int, val semester: Int? = null, val modalities: 
 }
 
 @Serializable
+data class CutReference(
+    val edition: Int? = null, val semester: Int? = null, val cutoff: Double? = null,
+    val referenceType: String? = null, val partialScores: List<PartialScore>? = null,
+)
+
+@Serializable
 data class Modality(
     val modalityCode: Int? = null,
     val modalityName: String,
     val cutScore: Double? = null,
     val vacancies: Int? = null,
     val partialScores: List<PartialScore>? = null,
+    val reference: CutReference? = null,
 ) {
+    val partials get() = partialScores.orEmpty().filter { it.score > 0 }
+        .ifEmpty { reference?.partialScores.orEmpty().filter { it.score > 0 } }.sortedBy { it.day.toIntOrNull() ?: 0 }
+    val effectiveCut get() = partials.lastOrNull()?.score?.takeIf { reference?.referenceType == "partial" } ?: cut ?: reference?.cutoff?.takeIf { it > 0 } ?: partials.lastOrNull()?.score
+    val kind get() = when (reference?.referenceType) {
+        "partial" -> "Corte parcial"
+        "final" -> "Nota definitiva"
+        "historical" -> "Corte histórico"
+        else -> if (cut == null && effectiveCut != null) "Corte parcial" else "Corte"
+    }
+    val shortName get() = when (modalityCode) {
+        41 -> "Ampla concorrência"
+        686 -> "L1 · EP + renda"
+        682 -> "L2 · EP + renda + PPI"
+        687 -> "L5 · EP"
+        683 -> "L6 · EP + PPI"
+        685 -> "L9 · EP + renda + PcD"
+        684 -> "L13 · EP + PcD"
+        689 -> "Quilombola · EP + renda"
+        else -> modalityName
+    }
     /** The stored cut score, or null when it is zero: the database uses 0 for "no data". */
     val cut get() = cutScore?.takeIf { it > 0 }
 }

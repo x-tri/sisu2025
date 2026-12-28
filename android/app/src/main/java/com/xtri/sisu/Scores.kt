@@ -16,6 +16,11 @@ class Scores(context: Context) {
         addAll(if (stored.size == 5 && stored.all(::isValid)) stored else List(5) { 0.0 })
     }
 
+    val filled = mutableStateListOf<Boolean>().apply {
+        val flags = prefs.getString("filled", null)?.takeIf { it.length == 5 }
+        addAll(values.indices.map { if (flags != null) flags[it] == '1' else values[it] > 0 })
+    }
+
     /** The state (UF) where the student wants to study. */
     var state by mutableStateOf(prefs.getString("state", "").orEmpty())
         private set
@@ -25,14 +30,16 @@ class Scores(context: Context) {
         prefs.edit().putString("state", state).apply()
     }
 
-    fun set(index: Int, value: Double) {
-        if (!isValid(value)) return
-        values[index] = value
-        prefs.edit().putString(KEY, values.joinToString(",")).apply()
+    fun set(index: Int, value: Double?) {
+        val valid = value?.takeIf(::isValid)
+        filled[index] = valid != null
+        values[index] = valid ?: 0.0
+        prefs.edit().putString(KEY, values.joinToString(","))
+            .putString("filled", filled.joinToString("") { if (it) "1" else "0" }).apply()
     }
 
     /** All five filled. Nothing is compared until then, so a half-typed set is never averaged with zeros. */
-    val complete: Boolean get() = values.all { it > 0 }
+    val complete: Boolean get() = filled.all { it }
 
     fun average(weights: List<Double?>): Double? = if (complete) weightedAverage(values, weights) else null
 
@@ -43,6 +50,11 @@ class Scores(context: Context) {
     companion object {
         private const val KEY = "sisu_scores"
         val subjects = listOf("Redação", "Linguagens", "Humanas", "Natureza", "Matemática")
+
+        fun input(text: String): Double? = text.replace(',', '.')
+            .takeIf { s -> s.all { it in '0'..'9' || it == '.' } }?.toDoubleOrNull()?.takeIf(::isValid)
+        fun rounded2(value: Double) = Math.round(value * 100) / 100.0
+        fun difference(average: Double, cutoff: Double) = rounded2(rounded2(average) - rounded2(cutoff))
 
         fun isValid(score: Double) = score.isFinite() && score in 0.0..1000.0
 
@@ -63,9 +75,9 @@ class Scores(context: Context) {
             if (minimums == null) return emptyList()
             val issues = subjects.indices.mapNotNull { i ->
                 val minimum = minimums.ordered[i]
-                if (minimum != null && scores[i] < minimum) subjects[i] else null
+                if (minimum != null && rounded2(scores[i]) < rounded2(minimum)) subjects[i] else null
             }.toMutableList()
-            minimums.enem?.let { if (average < it) issues += "média" }
+            minimums.enem?.let { if (rounded2(average) < rounded2(it)) issues += "média" }
             return issues
         }
     }
@@ -85,8 +97,7 @@ sealed interface Verdict {
             average == null -> NoAverage
             belowMinimum.isNotEmpty() -> BelowMinimum(belowMinimum)
             cutoff == null -> NoCutoff
-            average >= cutoff -> Above(average - cutoff)
-            else -> Below(cutoff - average)
+            else -> Scores.difference(average, cutoff).let { if (it >= 0) Above(it) else Below(-it) }
         }
     }
 }
