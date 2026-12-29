@@ -69,7 +69,7 @@ const structuredData = {
   description: SITE_DESCRIPTION,
   applicationCategory: 'EducationalApplication',
   operatingSystem: 'Web',
-  inLanguage: 'pt_BR',
+  inLanguage: 'pt-BR',
   isAccessibleForFree: true,
   featureList: [
     'Calculadora de nota ponderada do ENEM com os pesos de cada curso',
