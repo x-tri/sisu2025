@@ -53,6 +53,11 @@ export const metadata: Metadata = {
     icon: '/favicon.png',
     apple: '/xtri-logo.png',
   },
+  verification: {
+    other: {
+      'estreou-verification': '57050e3c66b2a23c586f21c50b816cb7',
+    },
+  },
 }
 
 const structuredData = {
