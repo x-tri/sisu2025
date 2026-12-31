@@ -544,6 +544,15 @@
 }
 
 /* Aviso e estados */
+.appSection {
+  padding: 2rem 0 0.75rem;
+  background: var(--xtri-surface-app);
+}
+
+.appSection + .noticeArea {
+  margin-top: 0.75rem;
+}
+
 .noticeArea {
   position: relative;
   z-index: 3;
@@ -1507,6 +1516,14 @@
 
   .controlWrap select {
     font-size: 0.7rem;
+  }
+
+  .appSection {
+    padding: 1.5rem 0 0.5rem;
+  }
+
+  .appSection + .noticeArea {
+    margin-top: 0.75rem;
   }
 
   .noticeArea {
